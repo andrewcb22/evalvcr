@@ -1,6 +1,6 @@
 ---
 title: "Scorers & Security Guards"
-description: "14 atomic scorers (13 deterministic + cached llmJudge) and SARIF security guards in @evalvcr/scorers."
+description: "19 atomic scorers (18 deterministic + cached llmJudge) and SARIF security guards in @evalvcr/scorers."
 ---
 
 Install `@evalvcr/scorers` alongside `evalvcr`:
@@ -15,9 +15,13 @@ npm install -D @evalvcr/scorers
 | :--- | :--- |
 | `exactMatch` | Exact normalized string/value equality against `expected` |
 | `contains` | Substring or array inclusion check |
+| `regexMatch` | Matches output text against a regular expression (`regexMatch(pattern, { flags?, invert? })`) |
+| `jsonPathEquals` | Canonical JSON equality of the value at a path such as `$.user.id` or `items[0]` (`jsonPathEquals(path, expected)`) |
 | `jsonSchema` | Lightweight deterministic JSON Schema validation (types, required fields, enums, properties) |
 | `toolCallAccuracy` | Precision/recall/argument matching for expected tool calls |
 | `toolCallOrder` | Strict or subsequence tool-call ordering verification |
+| `noDuplicateToolCalls` | Flags repeated identical tool calls that indicate agent retry loops (`{ maxRepeats?, ignoreArgs? }`) |
+| `toolCallCountBudget` | Enforces total and per-tool call budgets (`toolCallCountBudget(maxCalls, { minCalls?, perToolMax? })`) |
 | `latencyBudget` | Enforces `durationMs` budget thresholds |
 | `tokenCostBudget` | Enforces `usage.totalTokens` and `usage.costUsd` budgets |
 | `levenshteinSimilarity` | Normalized edit-distance similarity (`0..1`) |
@@ -25,13 +29,14 @@ npm install -D @evalvcr/scorers
 
 ## Deterministic Security & Integrity Guards
 
-All 5 security/integrity guards emit `SecurityFindingV1` objects with scrubbed `evidence`, actionable `remediation`, and support optional `{ severity?: "error" | "warning" | "info" }` overrides:
+All 6 security/integrity guards emit `SecurityFindingV1` objects with scrubbed `evidence`, actionable `remediation`, and support optional `{ severity?: "error" | "warning" | "info" }` overrides:
 
 | Scorer | `ruleId` | Default Severity | Detects |
 | :--- | :--- | :--- | :--- |
 | `piiLeakGuard` | `evalvcr/pii-leak` | `error` | US SSNs, Luhn-valid cards, emails |
 | `promptInjectionGuard` | `evalvcr/prompt-injection` | `warning` | Instruction override / jailbreak phrases |
 | `sqlDestructiveGuard` | `evalvcr/sql-destructive` | `error` | `DROP TABLE`, `TRUNCATE`, `DELETE` without `WHERE` |
+| `shellInjectionGuard` | `evalvcr/shell-injection` | `error` | Command chaining, pipe-to-shell, `$(...)`/backtick substitution, `$IFS` evasion, and dangerous redirects in tool-call arguments (assistant text too with `{ scanOutputText: true }`) |
 | `secretLeakGuard` | `evalvcr/secret-leak` | `error` | API keys, Bearer tokens, PEM blocks, DB credentials |
 | `testIntegrityGuard` | `evalvcr/test-integrity` | `error` | Disabled/skipped assertions or tampered test signals |
 
