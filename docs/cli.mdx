@@ -3,6 +3,22 @@ title: "CLI Reference"
 description: "Commands, options, output formats, and exit codes for the evalvcr CLI."
 ---
 
+## `evalvcr init`
+
+Scaffold a starter eval at `evals/agent.eval.mjs`, an empty `.evalvcr/cassettes/` directory, and `.gitignore` entries for local run storage. Existing files are skipped unless you pass `--force`. Existing `.gitignore` entries are never removed.
+
+```bash
+evalvcr init [dir] [--ci] [--force] [--format pretty|json] [--json]
+```
+
+| Option | Default | Description |
+| :--- | :--- | :--- |
+| `[dir]` | `.` | Target directory (created if missing) |
+| `--ci` | `false` | Also generate `.github/workflows/evalvcr.yml` |
+| `--force` | `false` | Overwrite existing scaffolded files |
+| `--format <pretty\|json>` | `pretty` | Output format for the list of created, updated, and skipped files |
+| `--json` | `false` | Alias for `--format json` |
+
 ## `evalvcr run`
 
 Discover and execute evaluation suites.
@@ -48,6 +64,23 @@ Inspect a `evalvcr.cassette.v1` or `evalvcr.report.v1` JSON file.
 ```bash
 evalvcr inspect <file.json> [--format pretty|json] [--json]
 ```
+
+## `evalvcr diff`
+
+Compare two `evalvcr.cassette.v1` files interaction by interaction and report field-level drift. Each interaction is reported as `match`, `drifted`, `missing`, or `extra`. Volatile MCP `id` values are ignored.
+
+```bash
+evalvcr diff <baseline.json> <actual.json> [--format pretty|json|markdown] [--json] [--ignore-response] [--output <file>]
+```
+
+| Option | Default | Description |
+| :--- | :--- | :--- |
+| `--format <pretty\|json\|markdown>` | `pretty` | Diff output format (`json` emits an `evalvcr.diff.v1` object) |
+| `--json` | `false` | Alias for `--format json` |
+| `--ignore-response` | `false` | Compare request envelopes and fingerprints only |
+| `--output <file>` | stdout | Write the formatted diff to a file |
+
+Exits with `1` when any drift is found, `0` when the cassettes match, and `2` when either file is not a valid Cassette v1.
 
 ## `evalvcr scrub`
 

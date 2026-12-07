@@ -50,11 +50,15 @@ Run `define_eval(...)` suites or inspect/scrub/export artifacts directly:
 
 ```bash
 evalvcr --version
+python -m evalvcr init --ci
 python -m evalvcr run ./evals --mode strict
 python -m evalvcr inspect .evalvcr/cassettes/weather-lookup.evalvcr.json
+python -m evalvcr diff baseline.evalvcr.json actual.evalvcr.json --format markdown
 python -m evalvcr scrub .evalvcr/cassettes/weather-lookup.evalvcr.json --write
 python -m evalvcr export report.json --format sarif --output evalvcr.sarif
 ```
+
+`init` and `diff` accept the same flags as the [TypeScript CLI](/cli). The Python `init` scaffolds a starter eval at `evals/agent_eval.py` instead of `evals/agent.eval.mjs`.
 
 ## Cross-Language Interoperability
 
