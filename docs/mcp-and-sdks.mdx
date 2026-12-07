@@ -1,6 +1,6 @@
 ---
 title: "MCP & SDK Interceptors"
-description: "Wrap MCP stdio/HTTP servers, Vercel AI SDK, Anthropic/Claude Agent SDK, OpenAI, and fetch()."
+description: "Wrap MCP stdio/HTTP servers, Vercel AI SDK, Anthropic/Claude Agent SDK, OpenAI, Google Gemini, and fetch()."
 ---
 
 Import interceptors from `evalvcr` or `evalvcr/interceptors`:
@@ -34,9 +34,11 @@ const model = wrapAISDKModel(rawLanguageModel, ctx.vcr);
 ```ts
 import { wrapAnthropic, wrapClaudeAgent } from "evalvcr/interceptors";
 
-const anthropic = wrapAnthropic(client, ctx.vcr); // wraps client.messages.create
+const anthropic = wrapAnthropic(client, ctx.vcr); // wraps client.messages.create & client.messages.stream
 const agent = wrapClaudeAgent(runner, ctx.vcr);   // wraps query() async iterable turns
 ```
+
+`wrapAnthropic` records streamed responses from `messages.create({ stream: true })` and `messages.stream(...)` as chunks, then replays them as an async iterable in the same order. On `messages.stream(...)`, `finalText()` returns the recorded text.
 
 ## OpenAI & Responses API
 
@@ -45,6 +47,18 @@ import { wrapOpenAI } from "evalvcr/interceptors";
 
 const openai = wrapOpenAI(client, ctx.vcr); // wraps chat.completions.create & responses.create
 ```
+
+Calls with `stream: true` are recorded as chunks and replayed as an async iterable in the same order.
+
+## Google Gemini (`@google/genai`)
+
+```ts
+import { wrapGoogleGenAI } from "evalvcr/interceptors";
+
+const ai = wrapGoogleGenAI(client, ctx.vcr); // wraps models.generateContent & models.generateContentStream
+```
+
+`generateContentStream` responses are recorded as chunks and replayed as an async iterable. In Python, `wrap_google_genai(vcr, client)` wraps `client.models.generate_content` and `client.models.generate_content_stream` from `google-genai`.
 
 ## Generic HTTP `fetch()`
 
