@@ -18,8 +18,11 @@ import type {
   CassetteV1,
   FindingSeverity,
   LoadedArtifact,
+  ReportCaseV1,
+  ReportSuiteV1,
   ReportV1,
   TimelineEntry,
+  TraceSpanV1,
 } from "./types";
 
 export { escapeHtml };
@@ -179,7 +182,25 @@ export function fingerprintEnvelope(interaction: CassetteInteractionV1): string 
 }
 
 type ActiveTab = "timeline" | "diff" | "findings" | "export";
-type SpanFilter = "all" | "llm" | "mcp" | "tool" | "eval" | "http" | "custom" | "error";
+export type SpanFilter = "all" | "llm" | "mcp" | "tool" | "eval" | "http" | "custom" | "error";
+
+export interface FindingJumpQuery {
+  suite?: string;
+  caseName?: string;
+  evidence?: string;
+  file?: string;
+}
+
+export interface FindingJumpContext {
+  artifact?: LoadedArtifact;
+  cassette?: CassetteV1 | null;
+  companionReport?: ReportV1 | null;
+}
+
+export interface TimelineFilterState {
+  spanFilter: SpanFilter;
+  spanQuery: string;
+}
 
 function normalizeTab(raw: string | null): ActiveTab {
   if (raw === "diff") return "diff";
@@ -373,7 +394,7 @@ function slugifyFilename(value: string): string {
 }
 
 export function filterEntries(
-  entries: TimelineEntry[],
+  entries: readonly TimelineEntry[],
   filter: SpanFilter,
   query: string
 ): TimelineEntry[] {
@@ -420,6 +441,406 @@ function cachedDetailSearchText(entry: TimelineEntry): string {
   }
   detailSearchCache.set(detail, hay);
   return hay;
+}
+
+function asString(value: unknown): string {
+  return typeof value === "string" ? value : "";
+}
+
+function asTrimmedLower(value: unknown): string {
+  return asString(value).trim().toLowerCase();
+}
+
+function normalizeSlug(raw: unknown): string {
+  return trimDashes(asTrimmedLower(raw).replace(/[^a-z0-9]+/g, "-"));
+}
+
+function pathBasename(rawPath: string): string {
+  const parts = rawPath.trim().split(/[/\\]+/);
+  return parts[parts.length - 1] ?? "";
+}
+
+function cassettePathSlug(rawPath: unknown): string {
+  const str = asString(rawPath);
+  if (!str) return "";
+  const base = pathBasename(str).replace(/(\.evalvcr)?\.json$/i, "");
+  return normalizeSlug(base);
+}
+
+function suiteFileSlug(rawPath: unknown): string {
+  const str = asString(rawPath);
+  if (!str) return "";
+  const base = pathBasename(str).replace(/(\.eval)?\.(ts|tsx|js|jsx|mjs|cjs|py)$/i, "");
+  return normalizeSlug(base);
+}
+
+function isRedactionMarkerOnly(text: string): boolean {
+  return /^\[redacted:[^\]]+\]$/i.test(text.trim());
+}
+
+function pickBestTimelineEntry(
+  candidates: readonly TimelineEntry[],
+  evidence: string
+): TimelineEntry | null {
+  if (candidates.length === 0) return null;
+  if (evidence.length >= 3 && !isRedactionMarkerOnly(evidence)) {
+    const withEvidence = candidates.filter((entry) => {
+      const hay = `${entry.label} ${entry.sublabel}`.toLowerCase();
+      return hay.includes(evidence) || cachedDetailSearchText(entry).includes(evidence);
+    });
+    if (withEvidence.length > 0) {
+      return withEvidence.find((entry) => entry.status === "error") ?? withEvidence[0] ?? null;
+    }
+  }
+  return candidates.find((entry) => entry.status === "error") ?? candidates[0] ?? null;
+}
+
+function isCassetteLinkedToCase(
+  cassette: CassetteV1,
+  suite: ReportSuiteV1,
+  reportCase: ReportCaseV1 | null
+): boolean {
+  const cassetteNameSlug = normalizeSlug(cassette.name);
+  const cassetteIdSlug = normalizeSlug(cassette.id);
+  const cassettePath = asString(reportCase?.cassettePath);
+  if (cassettePath) {
+    const pathSlug = cassettePathSlug(cassettePath);
+    return Boolean(pathSlug) && (pathSlug === cassetteNameSlug || pathSlug === cassetteIdSlug);
+  }
+  const metadataSuite = normalizeSlug(cassette.metadata?.suite);
+  const suiteNameSlug = normalizeSlug(suite.name);
+  const suiteIdSlug = normalizeSlug(suite.id);
+  const fileSlug = suiteFileSlug(suite.file);
+  return (
+    (Boolean(suiteNameSlug) &&
+      (metadataSuite === suiteNameSlug || cassetteNameSlug === suiteNameSlug)) ||
+    (Boolean(suiteIdSlug) && metadataSuite === suiteIdSlug) ||
+    (Boolean(fileSlug) && (metadataSuite === fileSlug || cassetteNameSlug === fileSlug))
+  );
+}
+
+function isSpanKindCompatible(spanKind: TraceSpanV1["kind"], entryKind: TimelineEntry["kind"]): boolean {
+  if (spanKind === entryKind) return true;
+  return spanKind === "custom" && (entryKind === "http" || entryKind === "tool");
+}
+
+function spanHasExplicitConstraints(span: TraceSpanV1): boolean {
+  const attrs = span.attributes ?? {};
+  return (
+    (typeof attrs.vcrSeq === "number" && Number.isInteger(attrs.vcrSeq)) ||
+    asTrimmedLower(attrs.model) !== "" ||
+    asTrimmedLower(attrs.provider) !== "" ||
+    asTrimmedLower(attrs.target) !== "" ||
+    asTrimmedLower(attrs.mcpMethod) !== "" ||
+    asTrimmedLower(attrs.toolName) !== "" ||
+    typeof attrs.streamChunkCount === "number" ||
+    typeof attrs.chunks === "number"
+  );
+}
+
+function scoreTraceSpanForInteraction(
+  span: TraceSpanV1,
+  entry: TimelineEntry,
+  interaction: CassetteInteractionV1
+): number {
+  if (!isSpanKindCompatible(span.kind, entry.kind)) return 0;
+  const attrs = span.attributes ?? {};
+  if (typeof attrs.vcrSeq === "number" && Number.isInteger(attrs.vcrSeq)) {
+    return attrs.vcrSeq === interaction.seq ? 100 : 0;
+  }
+
+  let score = 0;
+  const spanName = asTrimmedLower(span.name);
+  const attrModel = asTrimmedLower(attrs.model);
+  const interactionModel = asTrimmedLower(interaction.request.sdk?.model);
+  const attrProvider = asTrimmedLower(attrs.provider);
+  const provider = asTrimmedLower(interaction.provider);
+  const attrTarget = asTrimmedLower(attrs.target);
+  const interactionTarget = asTrimmedLower(interaction.request.target);
+
+  if (attrModel) {
+    if (!interactionModel || attrModel !== interactionModel) return 0;
+    score += 4;
+  } else if (interactionModel && spanName.includes(interactionModel)) {
+    score += 3;
+  }
+
+  if (attrProvider) {
+    if (!provider || attrProvider !== provider) return 0;
+    score += 3;
+  } else if (provider && spanName.includes(provider)) {
+    score += 2;
+  }
+
+  if (attrTarget) {
+    if (!interactionTarget || attrTarget !== interactionTarget) return 0;
+    score += 3;
+  }
+
+  const attrChunks =
+    typeof attrs.streamChunkCount === "number"
+      ? attrs.streamChunkCount
+      : typeof attrs.chunks === "number"
+        ? attrs.chunks
+        : undefined;
+  const interactionChunks = interaction.response.sdk?.chunks?.length;
+  if (attrChunks !== undefined) {
+    if (interactionChunks === undefined || attrChunks !== interactionChunks) return 0;
+    score += 2;
+  }
+
+  const attrMcpMethod = asTrimmedLower(attrs.mcpMethod);
+  const mcpMethod = asTrimmedLower(interaction.request.mcp?.method);
+  if (attrMcpMethod) {
+    if (!mcpMethod || attrMcpMethod !== mcpMethod) return 0;
+    score += 3;
+  } else if (mcpMethod && spanName.includes(mcpMethod)) {
+    score += 3;
+  }
+
+  const mcpParams = interaction.request.mcp?.params;
+  const interactionToolName =
+    mcpParams && typeof mcpParams === "object" && "name" in mcpParams
+      ? asTrimmedLower((mcpParams as { name?: unknown }).name)
+      : "";
+  const attrToolName = asTrimmedLower(attrs.toolName);
+  if (attrToolName) {
+    if (!interactionToolName || attrToolName !== interactionToolName) return 0;
+    score += 3;
+  } else if (interactionToolName && spanName.includes(interactionToolName)) {
+    score += 3;
+  }
+
+  return score;
+}
+
+function matchCompanionTraceSpanToEntry(
+  spans: readonly TraceSpanV1[],
+  entries: readonly TimelineEntry[]
+): TimelineEntry | null {
+  for (const span of spans) {
+    const attrs = span.attributes ?? {};
+    if (typeof attrs.vcrSeq === "number" && Number.isInteger(attrs.vcrSeq)) {
+      const exact = entries.find(
+        (entry) =>
+          isCassetteInteraction(entry.detail) &&
+          entry.detail.seq === attrs.vcrSeq &&
+          isSpanKindCompatible(span.kind, entry.kind)
+      );
+      if (exact) return exact;
+    }
+  }
+
+  let bestEntry: TimelineEntry | null = null;
+  let bestScore = 0;
+  for (const span of spans) {
+    const attrs = span.attributes ?? {};
+    if (typeof attrs.vcrSeq === "number" && Number.isInteger(attrs.vcrSeq)) {
+      continue;
+    }
+    for (const entry of entries) {
+      if (!isCassetteInteraction(entry.detail)) continue;
+      const score = scoreTraceSpanForInteraction(span, entry, entry.detail);
+      if (score > bestScore) {
+        bestScore = score;
+        bestEntry = entry;
+      }
+    }
+  }
+  return bestEntry;
+}
+
+export function resolveFindingJumpTarget(
+  entries: readonly TimelineEntry[],
+  finding: FindingJumpQuery,
+  context?: FindingJumpContext
+): TimelineEntry | null {
+  if (entries.length === 0) return null;
+  const suite = asTrimmedLower(finding.suite);
+  const caseName = asTrimmedLower(finding.caseName);
+  const evidence = asTrimmedLower(finding.evidence);
+  const file = asTrimmedLower(finding.file);
+
+  if (!suite && !caseName) return null;
+
+  // 1. Direct match against non-cassette timeline entries (report spans).
+  const directEntries = entries.filter((entry) => !isCassetteInteraction(entry.detail));
+  const directMatches = directEntries.map((entry) => {
+    const detail =
+      typeof entry.detail === "object" && entry.detail !== null
+        ? (entry.detail as { suite?: unknown; caseName?: unknown })
+        : null;
+    const sublabelSuiteIdx = entry.sublabel.indexOf(" / ");
+    const sublabelSuite =
+      sublabelSuiteIdx > 0 ? entry.sublabel.slice(0, sublabelSuiteIdx).trim().toLowerCase() : "";
+    const detailSuite = asTrimmedLower(detail?.suite) || sublabelSuite;
+    const detailCase = asTrimmedLower(detail?.caseName);
+    const hay = `${entry.label} ${entry.sublabel}`.toLowerCase();
+    return {
+      entry,
+      hasSuite:
+        Boolean(suite) && (detailSuite ? detailSuite === suite : hay.includes(suite)),
+      hasCase:
+        Boolean(caseName) && (detailCase ? detailCase === caseName : hay.includes(caseName)),
+    };
+  });
+
+  if (suite && caseName) {
+    const both = directMatches
+      .filter((item) => item.hasSuite && item.hasCase)
+      .map((item) => item.entry);
+    if (both.length > 0) return pickBestTimelineEntry(both, evidence);
+  } else if (caseName) {
+    const byCase = directMatches.filter((item) => item.hasCase).map((item) => item.entry);
+    if (byCase.length > 0) return pickBestTimelineEntry(byCase, evidence);
+  } else if (suite) {
+    const bySuite = directMatches.filter((item) => item.hasSuite).map((item) => item.entry);
+    if (bySuite.length > 0) return pickBestTimelineEntry(bySuite, evidence);
+  }
+
+  // 2. Companion report finding -> cassette interaction resolution.
+  const companionReport = context?.companionReport ?? null;
+  if (!companionReport || !entries.some((entry) => isCassetteInteraction(entry.detail))) {
+    return null;
+  }
+
+  const cassette =
+    context?.cassette ??
+    (context?.artifact?.kind === "cassette"
+      ? context.artifact.cassette
+      : context?.artifact?.kind === "drift-pair"
+        ? context.artifact.actual
+        : null);
+
+  const candidateSuites = companionReport.suites.filter((s) => {
+    if (suite && asTrimmedLower(s.name) !== suite) return false;
+    if (file && asTrimmedLower(s.file) !== file) return false;
+    return true;
+  });
+
+  const matchedPairs: Array<{ suite: ReportSuiteV1; reportCase: ReportCaseV1 }> = [];
+  for (const s of candidateSuites) {
+    if (caseName) {
+      for (const c of s.cases) {
+        if (asTrimmedLower(c.name) === caseName) {
+          matchedPairs.push({ suite: s, reportCase: c });
+        }
+      }
+    } else {
+      for (const c of s.cases) {
+        matchedPairs.push({ suite: s, reportCase: c });
+      }
+    }
+  }
+
+  if (matchedPairs.length === 0) {
+    return null;
+  }
+
+  const linkedPairs = cassette
+    ? matchedPairs.filter((pair) => isCassetteLinkedToCase(cassette, pair.suite, pair.reportCase))
+    : matchedPairs;
+  const linked = Boolean(cassette) && linkedPairs.length > 0;
+
+  if (cassette && !linked) {
+    return null;
+  }
+
+  const linkedCases = linkedPairs.map((pair) => pair.reportCase);
+
+  if (evidence.length >= 3 && !isRedactionMarkerOnly(evidence)) {
+    const evidenceMatches = entries.filter((entry) =>
+      cachedDetailSearchText(entry).includes(evidence)
+    );
+    if (
+      evidenceMatches.length > 0 &&
+      (entries.length === 1 || evidenceMatches.length < entries.length)
+    ) {
+      return evidenceMatches.find((entry) => entry.status === "error") ?? evidenceMatches[0] ?? null;
+    }
+  }
+
+  const nonEvalSpans = linkedCases.flatMap((c) =>
+    c.trials.flatMap((t) => (t.traces ?? []).filter((span) => span.kind !== "eval"))
+  );
+  const errorSpans = nonEvalSpans.filter((span) => span.status === "error");
+  if (errorSpans.length > 0) {
+    const errorSpanMatch = matchCompanionTraceSpanToEntry(errorSpans, entries);
+    if (errorSpanMatch) {
+      return errorSpanMatch;
+    }
+    if (errorSpans.some(spanHasExplicitConstraints)) {
+      return null;
+    }
+  }
+
+  if (linked) {
+    const anySpanMatch = matchCompanionTraceSpanToEntry(nonEvalSpans, entries);
+    if (anySpanMatch) {
+      return anySpanMatch;
+    }
+    if (nonEvalSpans.some(spanHasExplicitConstraints)) {
+      return null;
+    }
+    const errorEntry = entries.find((entry) => entry.status === "error");
+    if (errorEntry) {
+      return errorEntry;
+    }
+    return entries[0] ?? null;
+  }
+
+  return null;
+}
+
+export function resolveSeqJumpTarget(
+  entries: readonly TimelineEntry[],
+  seq: string | number
+): TimelineEntry | null {
+  const seqStr = String(seq).trim();
+  if (!seqStr || !/^\d+$/.test(seqStr)) {
+    return null;
+  }
+  return (
+    entries.find((entry) => {
+      if (entry.id === `seq-${seqStr}` || entry.id.startsWith(`seq-${seqStr}-`)) {
+        return true;
+      }
+      if (isCassetteInteraction(entry.detail) && String(entry.detail.seq) === seqStr) {
+        return true;
+      }
+      return entry.label === `#${seqStr}` || entry.label.startsWith(`#${seqStr} `);
+    }) ?? null
+  );
+}
+
+export function revealTimelineEntryFilters(
+  entries: readonly TimelineEntry[],
+  targetEntryId: string,
+  current: TimelineFilterState
+): TimelineFilterState {
+  if (!entries.some((entry) => entry.id === targetEntryId)) {
+    return current;
+  }
+  const currentlyVisible = filterEntries(entries, current.spanFilter, current.spanQuery);
+  if (currentlyVisible.some((entry) => entry.id === targetEntryId)) {
+    return current;
+  }
+  const nextFilter: SpanFilter =
+    current.spanFilter !== "all" &&
+    !filterEntries(entries, current.spanFilter, "").some((entry) => entry.id === targetEntryId)
+      ? "all"
+      : current.spanFilter;
+  const nextQuery =
+    current.spanQuery.trim() !== "" &&
+    !filterEntries(entries, nextFilter, current.spanQuery).some(
+      (entry) => entry.id === targetEntryId
+    )
+      ? ""
+      : current.spanQuery;
+  return {
+    spanFilter: nextFilter,
+    spanQuery: nextQuery,
+  };
 }
 
 function sampleDotClass(id: SampleId): string {
@@ -1078,7 +1499,7 @@ function renderSecurityFindingsBlock(
           .map((f) => {
             const loc = [f.file, f.suite, f.caseName].filter(Boolean).join(" · ");
             const jump = f.caseName || f.suite
-              ? `<button type="button" class="btn btn-xs" data-action="jump-finding" data-suite="${escapeHtml(f.suite ?? "")}" data-case="${escapeHtml(f.caseName ?? "")}">Jump to span</button>`
+              ? `<button type="button" class="btn btn-xs" data-action="jump-finding" data-suite="${escapeHtml(asString(f.suite))}" data-case="${escapeHtml(asString(f.caseName))}" data-file="${escapeHtml(asString(f.file))}" data-evidence="${escapeHtml(asString(f.evidence).slice(0, 240))}">Jump to span</button>`
               : "";
             return `
               <div class="finding-card sev-border-${escapeHtml(f.severity)}">
@@ -2413,13 +2834,31 @@ export function mountPlayground(root: HTMLElement): void {
             );
           }
         } else if (action === "jump-finding") {
-          const suite = (btn.dataset.suite ?? "").toLowerCase();
-          const caseName = (btn.dataset.case ?? "").toLowerCase();
-          const match = getTimelineSummary(state.artifact).entries.find((entry) => {
-            const hay = `${entry.label} ${entry.sublabel}`.toLowerCase();
-            return (caseName && hay.includes(caseName)) || (suite && hay.includes(suite));
-          });
+          const entries = getTimelineSummary(state.artifact).entries;
+          const companionReport =
+            state.companionFindings?.kind === "report"
+              ? state.companionFindings.report
+              : null;
+          const match = resolveFindingJumpTarget(
+            entries,
+            {
+              suite: btn.dataset.suite ?? "",
+              caseName: btn.dataset.case ?? "",
+              evidence: btn.dataset.evidence ?? "",
+              file: btn.dataset.file ?? "",
+            },
+            {
+              artifact: state.artifact,
+              companionReport,
+            }
+          );
           if (match) {
+            const revealed = revealTimelineEntryFilters(entries, match.id, {
+              spanFilter: state.spanFilter,
+              spanQuery: state.spanQuery,
+            });
+            state.spanFilter = revealed.spanFilter;
+            state.spanQuery = revealed.spanQuery;
             state.activeTab = "timeline";
             state.selectedEntryId = match.id;
             render();
@@ -2428,11 +2867,15 @@ export function mountPlayground(root: HTMLElement): void {
             setToast("No matching span");
           }
         } else if (action === "jump-seq") {
-          const seq = btn.dataset.seq ?? "";
-          const match = getTimelineSummary(state.artifact).entries.find(
-            (entry) => entry.id.startsWith(`seq-${seq}-`) || entry.label.includes(`#${seq}`)
-          );
+          const entries = getTimelineSummary(state.artifact).entries;
+          const match = resolveSeqJumpTarget(entries, btn.dataset.seq ?? "");
           if (match) {
+            const revealed = revealTimelineEntryFilters(entries, match.id, {
+              spanFilter: state.spanFilter,
+              spanQuery: state.spanQuery,
+            });
+            state.spanFilter = revealed.spanFilter;
+            state.spanQuery = revealed.spanQuery;
             state.activeTab = "timeline";
             state.selectedEntryId = match.id;
             render();
