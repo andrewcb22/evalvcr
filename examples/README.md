@@ -40,3 +40,12 @@ pytest -p evalvcr.pytest_plugin examples/python-pytest/test_support_agent.py -v
 ```
 
 *(When installed via `pip install "evalvcr[pytest]"` or `pip install -e "./python/evalvcr[pytest]"`, pytest auto-loads the `evalvcr` plugin without `-p evalvcr.pytest_plugin`.)*
+
+## 3. Ollama local REST replay
+
+`examples/ollama-local-rest` records one Ollama `/api/chat` tool-calling turn and replays it with no Ollama process and no GPU:
+
+```bash
+pnpm build
+node packages/core/dist/cli.js run examples/ollama-local-rest --mode strict --cassette-dir examples/ollama-local-rest/cassettes --no-persist
+```

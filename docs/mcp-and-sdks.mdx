@@ -68,3 +68,13 @@ import { createVCRFetch } from "evalvcr/interceptors";
 
 const vcrFetch = createVCRFetch(ctx.vcr, fetch);
 ```
+
+### Ollama `/api/chat`
+
+`examples/ollama-local-rest` posts one tool-calling turn to `OLLAMA_BASE_URL` (default `http://127.0.0.1:11434`) through `createVCRFetch(ctx.vcr)`. To run this example in GPU-free CI, replay the checked-in synthetic cassette without a running Ollama process:
+
+```bash
+node packages/core/dist/cli.js run examples/ollama-local-rest --mode strict --cassette-dir examples/ollama-local-rest/cassettes --no-persist
+```
+
+`OLLAMA_TEMPERATURE` is part of the recorded request body. Changing it and rerunning with `--mode strict` exits `1` with `CassetteDriftError`.

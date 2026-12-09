@@ -1,0 +1,91 @@
+{
+  "schemaVersion": "evalvcr.cassette.v1",
+  "id": "8b632a97-82b1-44cf-8c6d-183e7a894566",
+  "name": "ollama-local-rest--weather-tool-turn",
+  "createdAt": "2026-12-08T02:56:36.926Z",
+  "updatedAt": "2026-12-08T02:56:36.926Z",
+  "runtime": {
+    "language": "typescript",
+    "sdkVersion": "0.2.0",
+    "nodeVersion": "v24.11.0"
+  },
+  "scrubbing": {
+    "enabled": true,
+    "redactedCount": 0,
+    "rulesApplied": []
+  },
+  "interactions": [
+    {
+      "seq": 0,
+      "kind": "http.fetch",
+      "provider": "127.0.0.1",
+      "fingerprint": "559f46f88c8acb203f678d005e0e33a39432e6748702c02a773aae2b328ba17f",
+      "timestamp": "2026-12-08T02:56:36.924Z",
+      "durationMs": 4.78,
+      "request": {
+        "method": "POST",
+        "target": "http://127.0.0.1:11434/api/chat",
+        "headers": {
+          "Content-Type": "application/json"
+        },
+        "body": {
+          "model": "llama3.2",
+          "stream": false,
+          "options": {
+            "temperature": 0
+          },
+          "messages": [
+            {
+              "role": "user",
+              "content": "Use get_weather to find the weather in Hanoi."
+            }
+          ],
+          "tools": [
+            {
+              "type": "function",
+              "function": {
+                "name": "get_weather",
+                "description": "Get the weather for a city",
+                "parameters": {
+                  "type": "object",
+                  "properties": {
+                    "city": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "city"
+                  ]
+                }
+              }
+            }
+          ]
+        }
+      },
+      "response": {
+        "status": 200,
+        "headers": {
+          "content-type": "application/json"
+        },
+        "body": {
+          "model": "llama3.2",
+          "message": {
+            "role": "assistant",
+            "content": "",
+            "tool_calls": [
+              {
+                "function": {
+                  "name": "get_weather",
+                  "arguments": {
+                    "city": "Hanoi"
+                  }
+                }
+              }
+            ]
+          },
+          "done": true
+        }
+      }
+    }
+  ]
+}
