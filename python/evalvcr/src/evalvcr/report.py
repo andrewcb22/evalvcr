@@ -5,7 +5,9 @@ from __future__ import annotations
 
 import hashlib
 import json
+import math
 import platform
+import re
 import uuid
 from datetime import datetime, timezone
 from pathlib import Path
@@ -385,3 +387,168 @@ def format_pretty(report_or_cassette: dict[str, Any]) -> str:
 
 def to_json_pretty(data: dict[str, Any]) -> str:
     return json.dumps(data, indent=2, ensure_ascii=False) + "\n"
+
+
+# --- JUnit XML ---------------------------------------------------------------
+# Output is byte-identical to packages/core/src/reporters/junit.ts:toJunit.
+# Numbers are rounded half-up on integers (never format()/round()) so both
+# runtimes agree on ties.
+
+_JUNIT_FINDINGS_SUITE = "evalvcr.findings"
+# Characters XML 1.0 does not allow, even escaped.
+_INVALID_XML_CHARS = re.compile(
+    "[^\t\n\r -퟿-�\U00010000-\U0010ffff]"
+)
+
+
+def _xml_escape(value: Any) -> str:
+    text = "" if value is None else str(value)
+    text = _INVALID_XML_CHARS.sub("", text)
+    return (
+        text.replace("&", "&amp;")
+        .replace("<", "&lt;")
+        .replace(">", "&gt;")
+        .replace('"', "&quot;")
+        .replace("'", "&apos;")
+    )
+
+
+def _junit_fixed(value: Any, digits: int) -> str:
+    try:
+        safe = float(value)
+    except (TypeError, ValueError):
+        safe = 0.0
+    if not math.isfinite(safe):
+        safe = 0.0
+    scale = 10**digits
+    scaled = math.floor(abs(safe) * scale + 0.5)
+    whole, frac = divmod(scaled, scale)
+    sign = "-" if safe < 0 and scaled != 0 else ""
+    return f"{sign}{whole}.{str(frac).zfill(digits)}"
+
+
+def _junit_seconds(ms: Any) -> str:
+    try:
+        value = float(ms)
+    except (TypeError, ValueError):
+        value = 0.0
+    if not math.isfinite(value):
+        value = 0.0
+    return _junit_fixed(value / 1000, 3)
+
+
+def _junit_failing_finding(finding: dict[str, Any]) -> bool:
+    return finding.get("severity") in ("error", "warning")
+
+
+def _junit_case_failure(case: dict[str, Any], threshold: Any) -> str:
+    trials = case.get("trials") or []
+    trial_error = next((t.get("error") for t in trials if t.get("error")), None)
+    if trial_error:
+        message = "Trial error: " + re.sub(r"\r?\n", " ", str(trial_error))
+    else:
+        message = (
+            f"Average score {_junit_fixed(case.get('averageScore', 0), 4)} "
+            f"is below threshold {_junit_fixed(threshold, 4)}"
+        )
+    details: list[str] = []
+    for trial in trials:
+        scores = ", ".join(
+            f"{s.get('name', '')}={_junit_fixed(s.get('score', 0), 4)}"
+            for s in trial.get("scores") or []
+        )
+        details.append(
+            f"trial {trial.get('trialIndex', 0)}: score={_junit_fixed(trial.get('score', 0), 4)}"
+            + (f" ({scores})" if scores else "")
+        )
+        if trial.get("error"):
+            details.append(f"  error: {trial['error']}")
+    return (
+        f'      <failure type="evalvcr.case" message="{_xml_escape(message)}">'
+        f"{_xml_escape(chr(10).join(details))}</failure>\n"
+    )
+
+
+def _junit_finding_body(finding: dict[str, Any]) -> str:
+    lines = [str(finding.get("message", ""))]
+    for key, label in (
+        ("file", "file"),
+        ("suite", "suite"),
+        ("caseName", "case"),
+        ("evidence", "evidence"),
+        ("remediation", "remediation"),
+    ):
+        if finding.get(key):
+            lines.append(f"{label}: {finding[key]}")
+    return "\n".join(lines)
+
+
+def to_junit(report: dict[str, Any]) -> str:
+    """Render a Report v1 as JUnit XML (stdlib only)."""
+    suites = report.get("suites") or []
+    findings = report.get("findings") or []
+    failing_findings = sum(1 for f in findings if _junit_failing_finding(f))
+    case_count = sum(len(s.get("cases") or []) for s in suites)
+    case_failures = sum(
+        1 for s in suites for c in s.get("cases") or [] if not c.get("passed")
+    )
+
+    out = ['<?xml version="1.0" encoding="UTF-8"?>\n']
+    out.append(
+        f'<testsuites name="evalvcr" tests="{case_count + len(findings)}" '
+        f'failures="{case_failures + failing_findings}" errors="0" '
+        f'time="{_junit_seconds(report.get("durationMs", 0))}">\n'
+    )
+
+    for suite in suites:
+        cases = suite.get("cases") or []
+        failed = sum(1 for c in cases if not c.get("passed"))
+        suite_name = _xml_escape(suite.get("name", ""))
+        out.append(
+            f'  <testsuite name="{suite_name}" tests="{len(cases)}" failures="{failed}" '
+            f'errors="0" skipped="0" time="{_junit_seconds(suite.get("durationMs", 0))}" '
+            f'file="{_xml_escape(suite.get("file", ""))}">\n'
+        )
+        for case in cases:
+            opening = (
+                f'    <testcase name="{_xml_escape(case.get("name", ""))}" '
+                f'classname="{suite_name}" time="{_junit_seconds(case.get("durationMs", 0))}"'
+            )
+            if case.get("passed"):
+                out.append(f"{opening}/>\n")
+            else:
+                out.append(
+                    f"{opening}>\n"
+                    f"{_junit_case_failure(case, suite.get('threshold', 0))}"
+                    "    </testcase>\n"
+                )
+        out.append("  </testsuite>\n")
+
+    if findings:
+        out.append(
+            f'  <testsuite name="{_JUNIT_FINDINGS_SUITE}" tests="{len(findings)}" '
+            f'failures="{failing_findings}" errors="0" skipped="0" time="0.000">\n'
+        )
+        for finding in findings:
+            rule_id = str(finding.get("ruleId", ""))
+            name = f"{rule_id} ({finding['caseName']})" if finding.get("caseName") else rule_id
+            opening = (
+                f'    <testcase name="{_xml_escape(name)}" '
+                f'classname="{_JUNIT_FINDINGS_SUITE}" time="0.000"'
+            )
+            body = _xml_escape(_junit_finding_body(finding))
+            if _junit_failing_finding(finding):
+                out.append(
+                    f"{opening}>\n"
+                    f'      <failure type="{_xml_escape(finding.get("severity", ""))}" '
+                    f'message="{_xml_escape(finding.get("message", ""))}">{body}</failure>\n'
+                    "    </testcase>\n"
+                )
+            else:
+                out.append(
+                    f"{opening}>\n      <system-out>{body}</system-out>\n    </testcase>\n"
+                )
+        out.append("  </testsuite>\n")
+
+    out.append("</testsuites>\n")
+    return "".join(out)

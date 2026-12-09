@@ -31,6 +31,7 @@ from evalvcr.interceptors import (
 from evalvcr.report import (
     build_report,
     format_pretty,
+    to_junit,
     to_markdown,
     to_sarif,
 )
@@ -128,6 +129,7 @@ __all__ = [
     "build_report",
     "to_sarif",
     "to_markdown",
+    "to_junit",
     "format_pretty",
     "EvalContext",
     "define_eval",

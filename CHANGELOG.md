@@ -5,6 +5,9 @@ This project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ## [Unreleased]
 
+### Added
+- **JUnit XML output (`--format junit`)** for `evalvcr run` and `evalvcr export` in TypeScript and Python, with byte-identical output, zero dependencies, and unchanged exit codes (#74).
+
 ## [0.2.0] - 2026-12-08
 
 ### Security

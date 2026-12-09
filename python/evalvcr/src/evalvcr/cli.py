@@ -22,6 +22,7 @@ from evalvcr.cassette import (
 from evalvcr.report import (
     format_pretty,
     to_json_pretty,
+    to_junit,
     to_markdown,
     to_sarif,
 )
@@ -181,6 +182,8 @@ def _handle_run(args: argparse.Namespace, argv: Sequence[str]) -> int:
         rendered = to_json_pretty(to_sarif(report))
     elif fmt == "markdown":
         rendered = to_markdown(report)
+    elif fmt == "junit":
+        rendered = to_junit(report)
     else:
         rendered = format_pretty(report)
 
@@ -356,6 +359,8 @@ def _handle_export(args: argparse.Namespace) -> int:
         rendered = to_json_pretty(to_sarif(data))
     elif fmt == "markdown":
         rendered = to_markdown(data)
+    elif fmt == "junit":
+        rendered = to_junit(data)
     else:
         rendered = to_json_pretty(data)
 
@@ -388,7 +393,7 @@ def build_parser() -> _StrictArgumentParser:
     run_p.add_argument("paths", nargs="*", help="Eval file or directory paths")
     run_p.add_argument(
         "--format",
-        choices=("pretty", "json", "sarif", "markdown"),
+        choices=("pretty", "json", "sarif", "markdown", "junit"),
         default="pretty",
     )
     run_p.add_argument("--json", action="store_true", help="Alias for --format json")
@@ -437,11 +442,11 @@ def build_parser() -> _StrictArgumentParser:
     scrub_p.add_argument("--format", choices=("pretty", "json"), default="pretty")
     scrub_p.add_argument("--json", action="store_true", help="Alias for --format json")
 
-    export_p = sub.add_parser("export", help="Export a Report v1 JSON file to SARIF/Markdown/JSON")
+    export_p = sub.add_parser("export", help="Export a Report v1 JSON file to SARIF/Markdown/JSON/JUnit")
     export_p.add_argument("file", help="Path to report JSON file")
     export_p.add_argument(
         "--format",
-        choices=("sarif", "markdown", "json"),
+        choices=("sarif", "markdown", "json", "junit"),
         default="sarif",
     )
     export_p.add_argument("--json", action="store_true", help="Alias for --format json")

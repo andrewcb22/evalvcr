@@ -25,6 +25,7 @@ const VALID_FORMATS = new Set<ReportFormat>([
   "json",
   "sarif",
   "markdown",
+  "junit",
 ]);
 const VALID_MODES = new Set<VCRMode>(["record", "replay", "auto", "strict"]);
 const VALID_FAIL_ON = new Set<FailOnLevel>(["error", "warning", "off"]);
@@ -40,10 +41,10 @@ Usage:
   evalvcr diff <baseline.json> <actual.json> [--format pretty|json|markdown] [--json] [--ignore-response] [--output <file>]
   evalvcr scrub <cassette.json> [--write]
   evalvcr scrub <path...> [--check] [--format pretty|json]
-  evalvcr export <report.json> --format sarif|markdown|json [--json] [--output <file>]
+  evalvcr export <report.json> --format sarif|markdown|json|junit [--json] [--output <file>]
 
 Options:
-  --format <fmt>        Output format: pretty | json | sarif | markdown
+  --format <fmt>        Output format: pretty | json | sarif | markdown | junit
   --json                Alias for --format json
   --mode <mode>         VCR mode: record | replay | auto | strict (default: replay)
   --threshold <num>     Score threshold 0..1 (default: 0.7)
@@ -308,7 +309,7 @@ async function handleRun(
   const fmtRaw = getStringFlag(flags, "format") ?? "pretty";
   if (!VALID_FORMATS.has(fmtRaw as ReportFormat)) {
     throw new EvalVCRInputError(
-      `Invalid --format "${fmtRaw}". Expected pretty|json|sarif|markdown.`
+      `Invalid --format "${fmtRaw}". Expected pretty|json|sarif|markdown|junit.`
     );
   }
   const format = fmtRaw as ReportFormat;
@@ -737,13 +738,18 @@ function handleExport(
   const target = positionals[0];
   if (!target) {
     throw new EvalVCRInputError(
-      "Missing report file argument. Usage: evalvcr export <report.json> --format sarif|markdown|json"
+      "Missing report file argument. Usage: evalvcr export <report.json> --format sarif|markdown|json|junit"
     );
   }
   const fmtRaw = getStringFlag(flags, "format") ?? "sarif";
-  if (fmtRaw !== "sarif" && fmtRaw !== "markdown" && fmtRaw !== "json") {
+  if (
+    fmtRaw !== "sarif" &&
+    fmtRaw !== "markdown" &&
+    fmtRaw !== "json" &&
+    fmtRaw !== "junit"
+  ) {
     throw new EvalVCRInputError(
-      `Invalid --format "${fmtRaw}" for export. Expected sarif|markdown|json.`
+      `Invalid --format "${fmtRaw}" for export. Expected sarif|markdown|json|junit.`
     );
   }
   const parsed = readJsonFileStrict(target);
