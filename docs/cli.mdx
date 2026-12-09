@@ -19,7 +19,9 @@ evalvcr run [paths...] [options]
 | `--threshold <num>` | `0.7` | Minimum average score (`0..1`) |
 | `--fail-on <error\|warning\|off>` | `error` | Fail exit code on security/integrity findings |
 | `--cassette-dir <dir>` | `.evalvcr/cassettes` | Directory for `.evalvcr.json` cassettes |
-| `--storage-dir <dir>` | `.evalvcr` | Directory for local SQLite / JSON run history |
+| `--storage-dir <dir>` | `.evalvcr` | Directory for local SQLite / JSON run history (or `EVALVCR_STORAGE_DIR`) |
+| `--filter <pattern>` | none | Run suites/cases whose name contains `pattern` (case-insensitive) |
+| `--no-persist` | `false` | Do not write the run to local storage |
 | `--watch` | `false` | Watch eval files and re-run with cache-busting |
 | `--output <file>` | stdout | Write formatted output to a file |
 
@@ -28,14 +30,16 @@ evalvcr run [paths...] [options]
 Scaffold a local eval project. Does not publish anything and does not call a model.
 
 ```bash
-evalvcr init [dir] [--ci] [--force] [--json]
+evalvcr init [dir] [--ci] [--force] [--format pretty|json] [--json]
 ```
 
 | Option | Default | Description |
 | :--- | :--- | :--- |
+| `--dir <dir>` | `.` | Target directory (can also be passed positionally) |
 | `--ci` | `false` | Also write a GitHub Actions workflow snippet |
 | `--force` | `false` | Overwrite files that already exist |
-| `--json` | `false` | Print `{ rootDir, created, updated, skipped, nextSteps }` |
+| `--format <pretty\|json>` | `pretty` | Output format |
+| `--json` | `false` | Alias for `--format json`; prints `{ rootDir, created, updated, skipped, nextSteps }` |
 
 ## `evalvcr diff`
 
@@ -60,10 +64,10 @@ evalvcr migrate-evalite [dir] [--dry-run|--write] [--native] [--format json|--js
 Start the built-in zero-dependency local Web UI and JSON API (binds to `127.0.0.1`, enforces loopback `Host` validation, CSP, and displays runs, trace spans, security findings, and cassettes).
 
 ```bash
-evalvcr serve [--host 127.0.0.1] [--port 4310] [--dir .evalvcr] [--cassette-dir <dir>]
+evalvcr serve [--host 127.0.0.1] [--port 4310] [--dir .evalvcr] [--storage-dir <dir>] [--cassette-dir <dir>]
 ```
 
-Exposes `GET /`, `GET /api/health`, `GET /api/runs`, `GET /api/runs/:id`, `GET /api/cassettes`, and `GET /api/cassettes/:name`.
+Exposes `GET /`, `GET /app.js`, `GET /api/health`, `GET /api/runs` (supports `?limit=<1..200>&branch=<name>`), `GET /api/runs/:id`, `GET /api/cassettes`, `GET /api/cassettes/:name`, and `GET /api/diff?left=<name>&right=<name>` (also accepts `baseline`/`actual` and `ignore-response=true`).
 
 ## `evalvcr inspect`
 

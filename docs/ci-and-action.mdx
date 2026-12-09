@@ -45,7 +45,7 @@ jobs:
 ### Action Inputs & Outputs
 
 - **Inputs:** `paths`, `mode`, `threshold`, `cassette-dir`, `report-file`, `sarif-file`, `fail-on` (`error` | `warning` | `off`, default `off`), `comment` (`true` | `false`), `github-token`, `node-version`, `evalvcr-version`.
-- **Outputs:** `passed`, `score`, `findings-count`, `sarif-file`.
+- **Outputs:** `passed`, `score`, `findings-count`, `sarif-file`, `status` (`passed` | `failed` | `error` after `fail-on`), `report-file`.
 
 ## Docker Container
 
