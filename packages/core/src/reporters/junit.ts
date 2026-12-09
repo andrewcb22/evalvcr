@@ -3,7 +3,8 @@
 //
 // Output is byte-identical to python/evalvcr/src/evalvcr/report.py:to_junit.
 // Numbers are rounded half-up on integers (never toFixed) so both runtimes
-// agree on ties.
+// agree on ties. Scaled values are first trimmed to 15 significant digits so
+// binary noise (0.00015 * 1e4 = 1.4999999999999998) does not break a tie.
 
 import type { ReportCaseV1, ReportV1, SecurityFindingV1 } from "../types.js";
 
@@ -22,10 +23,16 @@ function escapeXml(value: unknown): string {
     .replace(/'/g, "&apos;");
 }
 
-function fixed(value: number, digits: number): string {
+function roundHalfUp(value: number): number {
+  return Math.floor(Number(value.toPrecision(15)) + 0.5);
+}
+
+// `shift` moves the decimal point left after rounding, so milliseconds are
+// rounded as integers before they become seconds.
+function fixed(value: number, digits: number, shift = 0): string {
   const safe = Number.isFinite(value) ? value : 0;
+  const scaled = roundHalfUp(Math.abs(safe) * 10 ** (digits - shift));
   const scale = 10 ** digits;
-  const scaled = Math.floor(Math.abs(safe) * scale + 0.5);
   const whole = Math.floor(scaled / scale);
   const frac = String(scaled % scale).padStart(digits, "0");
   const sign = safe < 0 && scaled !== 0 ? "-" : "";
@@ -33,7 +40,7 @@ function fixed(value: number, digits: number): string {
 }
 
 function seconds(ms: number): string {
-  return fixed((Number.isFinite(ms) ? ms : 0) / 1000, 3);
+  return fixed(ms, 3, 3);
 }
 
 function isFailingFinding(finding: SecurityFindingV1): boolean {
@@ -41,12 +48,23 @@ function isFailingFinding(finding: SecurityFindingV1): boolean {
 }
 
 function caseFailure(testCase: ReportCaseV1, threshold: number): string {
-  const trialError = (testCase.trials ?? []).find((t) => t.error)?.error;
-  const message = trialError
-    ? `Trial error: ${trialError.replace(/\r?\n/g, " ")}`
-    : `Average score ${fixed(testCase.averageScore, 4)} is below threshold ${fixed(threshold, 4)}`;
+  const trials = testCase.trials ?? [];
+  const trialError = trials.find((t) => t.error)?.error;
+  const failedTrials = trials.filter((t) => t.passed === false);
+  let message: string;
+  if (trialError) {
+    message = `Trial error: ${trialError.replace(/\r?\n/g, " ")}`;
+  } else if (testCase.averageScore < threshold || failedTrials.length === 0) {
+    message = `Average score ${fixed(testCase.averageScore, 4)} is below threshold ${fixed(threshold, 4)}`;
+  } else {
+    // The average can clear the threshold while a single trial fails.
+    const list = failedTrials
+      .map((t) => `trial ${t.trialIndex} score=${fixed(t.score, 4)}`)
+      .join(", ");
+    message = `Failed trials below threshold ${fixed(threshold, 4)}: ${list}`;
+  }
   const details: string[] = [];
-  for (const trial of testCase.trials ?? []) {
+  for (const trial of trials) {
     const scores = (trial.scores ?? [])
       .map((s) => `${s.name}=${fixed(s.score, 4)}`)
       .join(", ");

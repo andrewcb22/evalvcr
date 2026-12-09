@@ -73,6 +73,28 @@ describe("junit reporter", () => {
     expect(xml).toContain("Average score 0.0313 is below threshold 0.7000");
   });
 
+  it("rounds binary-noisy ties up and names failed trials when the average passes", () => {
+    const { report } = loadFixture();
+    const smoke = structuredClone(report.suites[1]);
+    smoke.cases[0] = {
+      ...smoke.cases[0],
+      averageScore: 0.8,
+      passed: false,
+      durationMs: 500.5,
+      trials: [
+        { ...smoke.cases[0].trials[0], trialIndex: 0, score: 0.6, passed: false,
+          scores: [{ name: "exactMatch", score: 0.00015 }] },
+        { ...smoke.cases[0].trials[0], trialIndex: 1, score: 1, passed: true },
+      ],
+    };
+    const xml = toJunit({ ...report, suites: [smoke], findings: [] });
+    // 500.5 / 1000 * 1000 = 500.49999999999994; 0.00015 * 1e4 = 1.4999999999999998
+    expect(xml).toContain('<testcase name="greets" classname="Smoke" time="0.501">');
+    expect(xml).toContain("exactMatch=0.0002");
+    expect(xml).toContain('message="Failed trials below threshold 0.5000: trial 0 score=0.6000"');
+    expect(xml).not.toContain("Average score 0.8000");
+  });
+
   it("emits an empty, valid document for a report without suites or findings", () => {
     const { report } = loadFixture();
     const empty = { ...report, suites: [], findings: [], durationMs: 0 };

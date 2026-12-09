@@ -413,28 +413,28 @@ def _xml_escape(value: Any) -> str:
     )
 
 
-def _junit_fixed(value: Any, digits: int) -> str:
+def _junit_number(value: Any) -> float:
     try:
-        safe = float(value)
+        number = float(value)
     except (TypeError, ValueError):
-        safe = 0.0
-    if not math.isfinite(safe):
-        safe = 0.0
-    scale = 10**digits
-    scaled = math.floor(abs(safe) * scale + 0.5)
-    whole, frac = divmod(scaled, scale)
+        return 0.0
+    return number if math.isfinite(number) else 0.0
+
+
+def _junit_fixed(value: Any, digits: int, shift: int = 0) -> str:
+    # `shift` moves the decimal point left after rounding, so milliseconds
+    # are rounded as integers before they become seconds.
+    safe = _junit_number(value)
+    # Trim to 15 significant digits first, as the TS reporter does with
+    # toPrecision(15), so 0.00015 * 1e4 = 1.4999999999999998 still ties up.
+    scaled = math.floor(float(f"{abs(safe) * 10 ** (digits - shift):.15g}") + 0.5)
+    whole, frac = divmod(scaled, 10**digits)
     sign = "-" if safe < 0 and scaled != 0 else ""
     return f"{sign}{whole}.{str(frac).zfill(digits)}"
 
 
 def _junit_seconds(ms: Any) -> str:
-    try:
-        value = float(ms)
-    except (TypeError, ValueError):
-        value = 0.0
-    if not math.isfinite(value):
-        value = 0.0
-    return _junit_fixed(value / 1000, 3)
+    return _junit_fixed(ms, 3, shift=3)
 
 
 def _junit_failing_finding(finding: dict[str, Any]) -> bool:
@@ -444,13 +444,22 @@ def _junit_failing_finding(finding: dict[str, Any]) -> bool:
 def _junit_case_failure(case: dict[str, Any], threshold: Any) -> str:
     trials = case.get("trials") or []
     trial_error = next((t.get("error") for t in trials if t.get("error")), None)
+    failed_trials = [t for t in trials if t.get("passed") is False]
+    average = case.get("averageScore", 0)
     if trial_error:
         message = "Trial error: " + re.sub(r"\r?\n", " ", str(trial_error))
-    else:
+    elif _junit_number(average) < _junit_number(threshold) or not failed_trials:
         message = (
-            f"Average score {_junit_fixed(case.get('averageScore', 0), 4)} "
+            f"Average score {_junit_fixed(average, 4)} "
             f"is below threshold {_junit_fixed(threshold, 4)}"
         )
+    else:
+        # The average can clear the threshold while a single trial fails.
+        listed = ", ".join(
+            f"trial {t.get('trialIndex', 0)} score={_junit_fixed(t.get('score', 0), 4)}"
+            for t in failed_trials
+        )
+        message = f"Failed trials below threshold {_junit_fixed(threshold, 4)}: {listed}"
     details: list[str] = []
     for trial in trials:
         scores = ", ".join(

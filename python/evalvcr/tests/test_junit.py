@@ -3,6 +3,7 @@
 
 from __future__ import annotations
 
+import copy
 import json
 import os
 import subprocess
@@ -76,6 +77,30 @@ class TestJunitReporter(unittest.TestCase):
         # 62.5 ms -> 0.063 s, 0.03125 -> 0.0313 (format()/round() would give 0.062 and 0.0312)
         self.assertIn('time="0.063"', xml)
         self.assertIn("Average score 0.0313 is below threshold 0.7000", xml)
+
+    def test_noisy_ties_and_failed_trials_with_passing_average(self) -> None:
+        report, _ = _load_fixture()
+        smoke = copy.deepcopy(report["suites"][1])
+        base = smoke["cases"][0]["trials"][0]
+        smoke["cases"][0].update(
+            averageScore=0.8,
+            passed=False,
+            durationMs=500.5,
+            trials=[
+                {**base, "trialIndex": 0, "score": 0.6, "passed": False,
+                 "scores": [{"name": "exactMatch", "score": 0.00015}]},
+                {**base, "trialIndex": 1, "score": 1, "passed": True},
+            ],
+        )
+        report.update(suites=[smoke], findings=[])
+        xml = to_junit(report)
+        # 500.5 / 1000 * 1000 = 500.49999999999994; 0.00015 * 1e4 = 1.4999999999999998
+        self.assertIn('<testcase name="greets" classname="Smoke" time="0.501">', xml)
+        self.assertIn("exactMatch=0.0002", xml)
+        self.assertIn(
+            'message="Failed trials below threshold 0.5000: trial 0 score=0.6000"', xml
+        )
+        self.assertNotIn("Average score 0.8000", xml)
 
     def test_empty_report(self) -> None:
         report, _ = _load_fixture()
