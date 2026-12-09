@@ -219,6 +219,162 @@ class TestCLI(unittest.TestCase):
             self.assertIn("evalvcr:", bad.stderr)
             self.assertNotIn("Traceback", bad.stderr)
 
+    def test_inspect_output_flag_for_cassette_and_report(self) -> None:
+        from evalvcr.cassette import validate_cassette_v1, validate_report_v1
+        from evalvcr.report import format_pretty, to_json_pretty
+
+        cassette = {
+            "schemaVersion": "evalvcr.cassette.v1",
+            "id": "cas-1",
+            "name": "raw-test",
+            "createdAt": "2026-12-06T00:00:00.000Z",
+            "updatedAt": "2026-12-06T00:00:00.000Z",
+            "runtime": {"language": "python", "sdkVersion": "0.2.0"},
+            "scrubbing": {"enabled": True, "redactedCount": 0, "rulesApplied": []},
+            "interactions": [
+                {
+                    "seq": 0,
+                    "kind": "http.fetch",
+                    "provider": "api",
+                    "fingerprint": "a" * 64,
+                    "timestamp": "2026-12-06T00:00:00.000Z",
+                    "durationMs": 1,
+                    "request": {"target": "https://api.example.com", "headers": {}},
+                    "response": {"status": 200, "body": {"ok": True}},
+                }
+            ],
+        }
+        self.assertTrue(validate_cassette_v1(cassette).valid)
+
+        report = {
+            "schemaVersion": "evalvcr.report.v1",
+            "runId": "run-1",
+            "createdAt": "2026-12-06T00:00:00.000Z",
+            "durationMs": 5,
+            "mode": "replay",
+            "runtime": {"language": "python", "version": "0.2.0"},
+            "threshold": 0.7,
+            "status": "passed",
+            "exitCode": 0,
+            "summary": {
+                "suitesTotal": 1,
+                "suitesPassed": 1,
+                "casesTotal": 1,
+                "casesPassed": 1,
+                "casesFailed": 0,
+                "trialsTotal": 1,
+                "averageScore": 1.0,
+                "passRate": 1.0,
+                "totalDurationMs": 5,
+                "totalTokens": 0,
+                "totalCostUsd": 0.0,
+                "findingsCount": 0,
+                "findingsBySeverity": {"error": 0, "warning": 0, "info": 0},
+            },
+            "suites": [
+                {
+                    "name": "inspect-suite",
+                    "passed": True,
+                    "averageScore": 1.0,
+                    "durationMs": 5,
+                    "cases": [],
+                }
+            ],
+            "findings": [],
+        }
+        self.assertTrue(validate_report_v1(report).valid)
+
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_path = Path(tmp)
+            cassette_file = tmp_path / "raw.evalvcr.json"
+            cassette_file.write_text(json.dumps(cassette), encoding="utf-8")
+            report_file = tmp_path / "report.json"
+            report_file.write_text(json.dumps(report), encoding="utf-8")
+
+            # Cassette pretty + --output
+            cas_pretty_out = tmp_path / "out" / "cassette.txt"
+            res = _run_cli("inspect", str(cassette_file), "--output", str(cas_pretty_out))
+            self.assertEqual(res.returncode, 0, msg=res.stderr)
+            self.assertEqual(res.stdout, "")
+            cas_pretty_text = cas_pretty_out.read_text(encoding="utf-8")
+            self.assertIn("Cassette: raw-test", cas_pretty_text)
+            self.assertEqual(cas_pretty_text, format_pretty(cassette))
+
+            # Cassette JSON + --output
+            cas_json_out = tmp_path / "out" / "cassette.json"
+            res = _run_cli("inspect", str(cassette_file), "--json", "--output", str(cas_json_out))
+            self.assertEqual(res.returncode, 0, msg=res.stderr)
+            self.assertEqual(res.stdout, "")
+            cas_json_text = cas_json_out.read_text(encoding="utf-8")
+            self.assertEqual(cas_json_text, to_json_pretty(cassette))
+            self.assertEqual(json.loads(cas_json_text)["schemaVersion"], "evalvcr.cassette.v1")
+
+            # Report pretty + --output
+            rep_pretty_out = tmp_path / "out" / "report.txt"
+            res = _run_cli("inspect", str(report_file), "--format", "pretty", "--output", str(rep_pretty_out))
+            self.assertEqual(res.returncode, 0, msg=res.stderr)
+            self.assertEqual(res.stdout, "")
+            rep_pretty_text = rep_pretty_out.read_text(encoding="utf-8")
+            self.assertIn("inspect-suite", rep_pretty_text)
+            self.assertEqual(rep_pretty_text, format_pretty(report))
+
+            # Report JSON + --output
+            rep_json_out = tmp_path / "out" / "report.json"
+            res = _run_cli("inspect", str(report_file), "--format", "json", "--output", str(rep_json_out))
+            self.assertEqual(res.returncode, 0, msg=res.stderr)
+            self.assertEqual(res.stdout, "")
+            rep_json_text = rep_json_out.read_text(encoding="utf-8")
+            self.assertEqual(rep_json_text, to_json_pretty(report))
+            self.assertEqual(json.loads(rep_json_text)["schemaVersion"], "evalvcr.report.v1")
+
+            # Invalid output path (nested under an existing regular file), empty --output, same-file overwrite,
+            # lone-surrogate UTF-8 error preserving existing destination, and symlink loop -> exit 2, no Traceback
+            blocker = tmp_path / "regular-file"
+            blocker.write_text("x", encoding="utf-8")
+            bad_out = blocker / "out.txt"
+            cas_raw = cassette_file.read_text(encoding="utf-8")
+            rep_raw = report_file.read_text(encoding="utf-8")
+            for target, original in ((cassette_file, cas_raw), (report_file, rep_raw)):
+                bad = _run_cli("inspect", str(target), "--output", str(bad_out))
+                self.assertEqual(bad.returncode, 2)
+                self.assertIn("evalvcr:", bad.stderr)
+                self.assertNotIn("Traceback", bad.stderr)
+
+                empty = _run_cli("inspect", str(target), "--output", "")
+                self.assertEqual(empty.returncode, 2)
+                self.assertIn("evalvcr:", empty.stderr)
+                self.assertNotIn("Traceback", empty.stderr)
+
+                same = _run_cli("inspect", str(target), "--output", str(target))
+                self.assertEqual(same.returncode, 2)
+                self.assertIn("evalvcr:", same.stderr)
+                self.assertNotIn("Traceback", same.stderr)
+                self.assertEqual(target.read_text(encoding="utf-8"), original)
+
+            surrogate_cassette = tmp_path / "surrogate.evalvcr.json"
+            surrogate_json = json.dumps(cassette).replace('"raw-test"', '"bad-\\ud800-name"')
+            surrogate_cassette.write_text(surrogate_json, encoding="utf-8")
+            existing_dest = tmp_path / "keep.txt"
+            existing_dest.write_text("keep-existing", encoding="utf-8")
+            surr_res = _run_cli("inspect", str(surrogate_cassette), "--output", str(existing_dest))
+            self.assertEqual(surr_res.returncode, 2)
+            self.assertIn("evalvcr:", surr_res.stderr)
+            self.assertNotIn("Traceback", surr_res.stderr)
+            self.assertEqual(existing_dest.read_text(encoding="utf-8"), "keep-existing")
+
+            loop_a = tmp_path / "loop_a"
+            loop_b = tmp_path / "loop_b"
+            try:
+                os.symlink(str(loop_b), str(loop_a))
+                os.symlink(str(loop_a), str(loop_b))
+            except OSError:
+                pass
+            else:
+                loop_res = _run_cli("inspect", str(cassette_file), "--output", str(loop_a / "out.txt"))
+                self.assertEqual(loop_res.returncode, 2)
+                self.assertIn("evalvcr:", loop_res.stderr)
+                self.assertNotIn("Traceback", loop_res.stderr)
+
 
 class TestSarifParity(unittest.TestCase):
     def test_to_sarif_preserves_dot_evalvcr_and_fingerprints(self) -> None:

@@ -74,8 +74,10 @@ Exposes `GET /`, `GET /app.js`, `GET /api/health`, `GET /api/runs` (supports `?l
 Inspect an `evalvcr.cassette.v1` or `evalvcr.report.v1` JSON file.
 
 ```bash
-evalvcr inspect <file.json> [--format pretty|json] [--json]
+evalvcr inspect <file.json> [--format pretty|json] [--json] [--output <file>]
 ```
+
+`--output <file>` writes formatted output to a file.
 
 ## `evalvcr scrub`
 

@@ -231,6 +231,175 @@ defineEval("cli-fail", {
     );
   });
 
+  it("writes inspect output to --output for cassettes and reports (pretty and JSON) and exits 2 on invalid output path", () => {
+    const dir = makeTempDir();
+
+    const cassetteData = {
+      schemaVersion: "evalvcr.cassette.v1",
+      id: "cas-1",
+      name: "raw-test",
+      createdAt: "2026-12-06T00:00:00.000Z",
+      updatedAt: "2026-12-06T00:00:00.000Z",
+      runtime: { language: "typescript", sdkVersion: "0.1.0" },
+      scrubbing: { enabled: true, redactedCount: 0, rulesApplied: [] },
+      interactions: [
+        {
+          seq: 0,
+          kind: "http.fetch",
+          provider: "api",
+          fingerprint: "a".repeat(64),
+          timestamp: "2026-12-06T00:00:00.000Z",
+          durationMs: 1,
+          request: {
+            target: "https://api.example.com",
+            headers: {},
+          },
+          response: {
+            status: 200,
+            body: { ok: true },
+          },
+        },
+      ],
+    };
+    expect(validateCassetteV1(cassetteData).valid).toBe(true);
+    const cassetteFile = join(dir, "raw.evalvcr.json");
+    const cassetteRaw = JSON.stringify(cassetteData);
+    writeFileSync(cassetteFile, cassetteRaw, "utf8");
+
+    const reportData = {
+      schemaVersion: "evalvcr.report.v1",
+      runId: "run-1",
+      createdAt: "2026-12-06T00:00:00.000Z",
+      durationMs: 5,
+      mode: "replay",
+      runtime: { language: "typescript", version: "0.2.0" },
+      threshold: 0.7,
+      status: "passed",
+      exitCode: 0,
+      summary: {
+        suitesTotal: 1,
+        suitesPassed: 1,
+        casesTotal: 1,
+        casesPassed: 1,
+        casesFailed: 0,
+        trialsTotal: 1,
+        averageScore: 1,
+        passRate: 1,
+        totalDurationMs: 5,
+        totalTokens: 0,
+        totalCostUsd: 0,
+        findingsCount: 0,
+        findingsBySeverity: { error: 0, warning: 0, info: 0 },
+      },
+      suites: [
+        {
+          name: "inspect-suite",
+          passed: true,
+          averageScore: 1,
+          durationMs: 5,
+          cases: [],
+        },
+      ],
+      findings: [],
+    };
+    expect(validateReportV1(reportData).valid).toBe(true);
+    const reportFile = join(dir, "report.json");
+    const reportRaw = JSON.stringify(reportData);
+    writeFileSync(reportFile, reportRaw, "utf8");
+
+    // Cassette pretty + --output
+    const cassettePrettyOut = join(dir, "out", "cassette.txt");
+    const casPretty = runCliProc([
+      "inspect",
+      cassetteFile,
+      "--output",
+      cassettePrettyOut,
+    ]);
+    expect(casPretty.status).toBe(0);
+    expect(existsSync(cassettePrettyOut)).toBe(true);
+    const casPrettyText = readFileSync(cassettePrettyOut, "utf8");
+    expect(casPrettyText).toContain("Cassette: raw-test");
+    expect(casPrettyText).toBe(casPretty.stdout.trimEnd());
+
+    // Cassette JSON + --output
+    const cassetteJsonOut = join(dir, "out", "cassette.json");
+    const casJson = runCliProc([
+      "inspect",
+      cassetteFile,
+      "--json",
+      "--output",
+      cassetteJsonOut,
+    ]);
+    expect(casJson.status).toBe(0);
+    expect(existsSync(cassetteJsonOut)).toBe(true);
+    const casJsonText = readFileSync(cassetteJsonOut, "utf8");
+    expect(casJsonText).toBe(casJson.stdout.trimEnd());
+    expect(JSON.parse(casJsonText)).toMatchObject({
+      schemaVersion: "evalvcr.cassette.v1",
+      name: "raw-test",
+    });
+
+    // Report pretty + --output
+    const reportPrettyOut = join(dir, "out", "report.txt");
+    const repPretty = runCliProc([
+      "inspect",
+      reportFile,
+      "--format",
+      "pretty",
+      "--output",
+      reportPrettyOut,
+    ]);
+    expect(repPretty.status).toBe(0);
+    expect(existsSync(reportPrettyOut)).toBe(true);
+    const repPrettyText = readFileSync(reportPrettyOut, "utf8");
+    expect(repPrettyText).toContain("inspect-suite");
+    expect(repPrettyText).toBe(repPretty.stdout.trimEnd());
+
+    // Report JSON + --output
+    const reportJsonOut = join(dir, "out", "report.json");
+    const repJson = runCliProc([
+      "inspect",
+      reportFile,
+      "--format",
+      "json",
+      "--output",
+      reportJsonOut,
+    ]);
+    expect(repJson.status).toBe(0);
+    expect(existsSync(reportJsonOut)).toBe(true);
+    const repJsonText = readFileSync(reportJsonOut, "utf8");
+    expect(repJsonText).toBe(repJson.stdout);
+    expect(JSON.parse(repJsonText)).toMatchObject({
+      schemaVersion: "evalvcr.report.v1",
+      status: "passed",
+    });
+
+    // Invalid output path (nested under an existing regular file), empty --output, and same-file overwrite -> exit 2, no stack trace
+    const blocker = join(dir, "regular-file");
+    writeFileSync(blocker, "x", "utf8");
+    const badOut = join(blocker, "out.txt");
+    for (const [target, original] of [
+      [cassetteFile, cassetteRaw],
+      [reportFile, reportRaw],
+    ] as const) {
+      const bad = runCliProc(["inspect", target, "--output", badOut]);
+      expect(bad.status).toBe(2);
+      expect(bad.stderr).toContain("evalvcr:");
+      expect(bad.stderr).not.toContain("at ");
+
+      const emptyOut = runCliProc(["inspect", target, "--output", ""]);
+      expect(emptyOut.status).toBe(2);
+      expect(emptyOut.stderr).toContain("evalvcr:");
+      expect(emptyOut.stderr).not.toContain("at ");
+
+      const sameOut = runCliProc(["inspect", target, "--output", target]);
+      expect(sameOut.status).toBe(2);
+      expect(sameOut.stderr).toContain("evalvcr:");
+      expect(sameOut.stderr).not.toContain("at ");
+      expect(readFileSync(target, "utf8")).toBe(original);
+    }
+  });
+
   it("replays examples/ollama-local-rest strictly and fails on missing tool_calls or temperature drift", () => {
     const example = "examples/ollama-local-rest";
     const cassetteName = "ollama-local-rest--weather-tool-turn.evalvcr.json";

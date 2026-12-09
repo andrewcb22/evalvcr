@@ -6,6 +6,7 @@ from __future__ import annotations
 import argparse
 import json
 import math
+import os
 import sys
 from pathlib import Path
 from typing import Any, NoReturn, Sequence
@@ -42,9 +43,23 @@ class _StrictArgumentParser(argparse.ArgumentParser):
 
 
 def _resolve_cli_path(path_str: str) -> Path:
-    if not path_str or "\x00" in path_str:
+    if not path_str or not path_str.strip() or "\x00" in path_str:
         raise EvalVCRCLIError(f"Invalid file path: {path_str!r}")
-    return Path(path_str).resolve()
+    try:
+        return Path(path_str).resolve()
+    except (OSError, RuntimeError) as exc:
+        raise EvalVCRCLIError(f"Invalid file path {path_str!r}: {exc}") from exc
+
+
+def _is_same_file_path(a: Path, b: Path) -> bool:
+    if a == b or os.path.normcase(str(a)) == os.path.normcase(str(b)):
+        return True
+    try:
+        if a.exists() and b.exists():
+            return a.samefile(b)
+    except OSError:
+        return False
+    return False
 
 
 def _read_json_file(path_str: str) -> tuple[Path, dict[str, Any]]:
@@ -66,12 +81,28 @@ def _read_json_file(path_str: str) -> tuple[Path, dict[str, Any]]:
     return path, parsed
 
 
-def _write_or_print(text: str, output_path: str | None) -> None:
-    if output_path:
+def _write_or_print(
+    text: str,
+    output_path: str | None,
+    *,
+    forbid_paths: Sequence[Path] = (),
+) -> None:
+    if output_path is not None:
         out = _resolve_cli_path(output_path)
+        for src in forbid_paths:
+            if _is_same_file_path(out, src):
+                raise EvalVCRCLIError(
+                    f"Refusing to overwrite input file {src} with --output {output_path!r}"
+                )
+        try:
+            payload = text.replace("\r\n", "\n").encode("utf-8")
+        except UnicodeEncodeError as exc:
+            raise EvalVCRCLIError(
+                f"Unable to encode output as UTF-8 for {output_path}: {exc}"
+            ) from exc
         try:
             out.parent.mkdir(parents=True, exist_ok=True)
-            out.write_text(text, encoding="utf-8", newline="\n")
+            out.write_bytes(payload)
         except OSError as exc:
             raise EvalVCRCLIError(f"Unable to write output file {output_path}: {exc}") from exc
     else:
@@ -159,7 +190,7 @@ def _handle_run(args: argparse.Namespace, argv: Sequence[str]) -> int:
 
 def _handle_inspect(args: argparse.Namespace) -> int:
     fmt = "json" if args.json else args.format
-    _, data = _read_json_file(args.file)
+    input_path, data = _read_json_file(args.file)
     schema_version = data.get("schemaVersion")
     if schema_version == "evalvcr.cassette.v1":
         res = validate_cassette_v1(data)
@@ -175,7 +206,7 @@ def _handle_inspect(args: argparse.Namespace) -> int:
         )
 
     rendered = to_json_pretty(data) if fmt == "json" else format_pretty(data)
-    sys.stdout.write(rendered)
+    _write_or_print(rendered, args.output, forbid_paths=(input_path,))
     return 0
 
 
@@ -376,6 +407,7 @@ def build_parser() -> _StrictArgumentParser:
     inspect_p.add_argument("file", help="Path to cassette or report JSON file")
     inspect_p.add_argument("--format", choices=("pretty", "json"), default="pretty")
     inspect_p.add_argument("--json", action="store_true", help="Alias for --format json")
+    inspect_p.add_argument("--output", default=None, help="Write formatted output to file")
 
     diff_p = sub.add_parser("diff", help="Diff two Cassette v1 JSON files and report field-level drift")
     diff_p.add_argument("baseline", help="Path to baseline Cassette v1 JSON file")
