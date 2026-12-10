@@ -58,3 +58,12 @@ node packages/core/dist/cli.js run examples/ollama-local-rest --mode strict --ca
 pnpm build
 node packages/core/dist/cli.js run examples/openai-compatible-local --mode strict --cassette-dir examples/openai-compatible-local/cassettes --no-persist
 ```
+
+## 5. Azure OpenAI replay
+
+`examples/azure-openai` records one Azure OpenAI `chat/completions` tool-calling turn (deployment in the URL path, `api-version` query parameter, `api-key` header) and replays it with no Azure credentials and no network:
+
+```bash
+pnpm build
+node packages/core/dist/cli.js run examples/azure-openai --mode strict --cassette-dir examples/azure-openai/cassettes --no-persist
+```

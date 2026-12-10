@@ -1,0 +1,107 @@
+{
+  "schemaVersion": "evalvcr.cassette.v1",
+  "id": "031b34a6-bab7-4ae8-aced-7afb74428fc7",
+  "name": "azure-openai--weather-tool-turn",
+  "createdAt": "2026-12-10T18:59:36.660Z",
+  "updatedAt": "2026-12-10T18:59:36.660Z",
+  "runtime": {
+    "language": "typescript",
+    "sdkVersion": "0.2.0",
+    "nodeVersion": "v25.2.1"
+  },
+  "scrubbing": {
+    "enabled": true,
+    "redactedCount": 1,
+    "rulesApplied": [
+      "sensitive-header"
+    ]
+  },
+  "interactions": [
+    {
+      "seq": 0,
+      "kind": "http.fetch",
+      "provider": "my-resource.openai.azure.com",
+      "fingerprint": "3b381254ca2f6f2d9e6e46eeab58d66683c7f77c088a450e1123741b01cf8f05",
+      "timestamp": "2026-12-10T18:59:36.657Z",
+      "durationMs": 5.44,
+      "request": {
+        "method": "POST",
+        "target": "https://my-resource.openai.azure.com/openai/deployments/gpt-4o-mini/chat/completions?api-version=2024-10-21",
+        "headers": {
+          "Content-Type": "application/json",
+          "api-key": "[REDACTED:SECRET]"
+        },
+        "body": {
+          "temperature": 0,
+          "stream": false,
+          "messages": [
+            {
+              "role": "user",
+              "content": "Use get_weather to find the weather in Hanoi."
+            }
+          ],
+          "tools": [
+            {
+              "type": "function",
+              "function": {
+                "name": "get_weather",
+                "description": "Get the weather for a city",
+                "parameters": {
+                  "type": "object",
+                  "properties": {
+                    "city": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "city"
+                  ]
+                }
+              }
+            }
+          ]
+        }
+      },
+      "response": {
+        "status": 200,
+        "headers": {
+          "content-type": "application/json"
+        },
+        "body": {
+          "id": "chatcmpl-azure-example",
+          "object": "chat.completion",
+          "created": 1765300000,
+          "model": "gpt-4o-mini-2024-07-18",
+          "choices": [
+            {
+              "index": 0,
+              "finish_reason": "tool_calls",
+              "message": {
+                "role": "assistant",
+                "content": null,
+                "tool_calls": [
+                  {
+                    "id": "call_1",
+                    "type": "function",
+                    "function": {
+                      "name": "get_weather",
+                      "arguments": "{\"city\":\"Hanoi\"}"
+                    }
+                  }
+                ]
+              }
+            }
+          ],
+          "usage": {
+            "prompt_tokens": 58,
+            "completion_tokens": 16,
+            "total_tokens": 74
+          }
+        }
+      },
+      "scrubbedFields": [
+        "request.headers.api-key"
+      ]
+    }
+  ]
+}

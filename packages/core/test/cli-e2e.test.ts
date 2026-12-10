@@ -460,6 +460,50 @@ defineEval("cli-fail", {
     expect(`${drift.stdout}\n${drift.stderr}`).toMatch(/CassetteDriftError|drift/i);
   });
 
+  it("replays examples/azure-openai strictly without a key and fails on missing tool_calls or temperature drift", () => {
+    const example = "examples/azure-openai";
+    const cassetteName = "azure-openai--weather-tool-turn.evalvcr.json";
+    const cassetteDir = `${example}/cassettes`;
+    const baseEnv = {
+      ...process.env,
+      AZURE_OPENAI_ENDPOINT: "https://my-resource.openai.azure.com",
+      AZURE_OPENAI_DEPLOYMENT: "gpt-4o-mini",
+      AZURE_OPENAI_API_VERSION: "2024-10-21",
+      AZURE_OPENAI_API_KEY: "",
+      AZURE_OPENAI_TEMPERATURE: "0",
+    };
+    const run = (dir: string, env = baseEnv) => spawnSync(process.execPath, [
+      cliPath, "run", example, "--mode", "strict", "--cassette-dir", dir, "--no-persist", "--json",
+    ], { cwd: repoRoot, encoding: "utf8", env });
+
+    const raw = readFileSync(join(repoRoot, cassetteDir, cassetteName), "utf8");
+    expect(raw).toContain("[REDACTED:SECRET]");
+
+    const positive = run(cassetteDir);
+    expect(positive.status, positive.stderr).toBe(0);
+    expect(JSON.parse(positive.stdout)).toMatchObject({ status: "passed", summary: { averageScore: 1 } });
+
+    // A rotated key is not part of the fingerprint.
+    const rotated = run(cassetteDir, { ...baseEnv, AZURE_OPENAI_API_KEY: "rotated-key-123" });
+    expect(rotated.status, rotated.stderr).toBe(0);
+
+    const badDir = makeTempDir();
+    const cassette = JSON.parse(raw);
+    cassette.interactions[0].response.body.choices[0].message.tool_calls = [];
+    writeFileSync(join(badDir, cassetteName), JSON.stringify(cassette), "utf8");
+    const negative = run(badDir);
+    expect(negative.status, negative.stderr).toBe(1);
+    expect(JSON.parse(negative.stdout)).toMatchObject({
+      status: "failed", summary: { averageScore: 0.6667 }, suites: [{ threshold: 1 }],
+    });
+
+    const drift = spawnSync(process.execPath, [cliPath, "run", example, "--mode", "strict", "--cassette-dir", cassetteDir, "--no-persist"], {
+      cwd: repoRoot, encoding: "utf8", env: { ...baseEnv, AZURE_OPENAI_TEMPERATURE: "0.7" },
+    });
+    expect(drift.status).toBe(1);
+    expect(`${drift.stdout}\n${drift.stderr}`).toMatch(/CassetteDriftError|drift/i);
+  });
+
   it("prints aligned version directly and via symlinked bin entry", () => {
     const direct = runCliProc(["--version"]);
     expect(direct.status).toBe(0);

@@ -88,3 +88,13 @@ node packages/core/dist/cli.js run examples/openai-compatible-local --mode stric
 ```
 
 `OPENAI_MODEL` (default `qwen2.5-7b-instruct`) and `OPENAI_TEMPERATURE` (default `0`) are part of the recorded request body. Changing either and rerunning with `--mode strict` exits `1` with `CassetteDriftError`.
+
+### Azure OpenAI
+
+`examples/azure-openai` posts one tool-calling turn to `{AZURE_OPENAI_ENDPOINT}/openai/deployments/{AZURE_OPENAI_DEPLOYMENT}/chat/completions?api-version={AZURE_OPENAI_API_VERSION}` through `createVCRFetch(ctx.vcr)`, with the key in an `api-key` header. `evalvcr` redacts `api-key` before the cassette is written and leaves it out of the request fingerprint, so a rotated key still replays. To run this example in CI without Azure credentials, replay the checked-in synthetic cassette:
+
+```bash
+node packages/core/dist/cli.js run examples/azure-openai --mode strict --cassette-dir examples/azure-openai/cassettes --no-persist
+```
+
+The endpoint, deployment and API version are part of the recorded URL, and `AZURE_OPENAI_TEMPERATURE` (default `0`) is part of the recorded request body. Changing any of them and rerunning with `--mode strict` exits `1` with `CassetteDriftError`.
