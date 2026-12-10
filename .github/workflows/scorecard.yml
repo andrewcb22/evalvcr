@@ -36,7 +36,7 @@ jobs:
         with:
           results_file: results.sarif
           results_format: sarif
-          publish_results: ${{ github.event_name == 'push' || github.event_name == 'schedule' }}
+          publish_results: ${{ github.event_name == 'push' || github.event_name == 'schedule' || github.event_name == 'branch_protection_rule' || (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main') }}
 
       - name: Upload SARIF artifact
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -46,7 +46,7 @@ jobs:
           retention-days: 14
 
       - name: Upload to code-scanning
-        if: github.event_name == 'push' || github.event_name == 'schedule'
+        if: github.event_name == 'push' || github.event_name == 'schedule' || github.event_name == 'branch_protection_rule' || (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main')
         uses: github/codeql-action/upload-sarif@915412ff23e8b7659517e607487dbeae018f2934 # v4
         with:
           sarif_file: results.sarif

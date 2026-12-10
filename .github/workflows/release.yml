@@ -30,10 +30,10 @@ jobs:
       - name: Install pnpm
         uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
 
-      - name: Setup Node.js 22
+      - name: Setup Node.js 24
         uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
-          node-version: "22"
+          node-version: "24"
           registry-url: "https://registry.npmjs.org"
           cache: pnpm
 
@@ -76,8 +76,19 @@ jobs:
             console.log("Verified aligned version:", versions.core);
           '
 
-      - name: Ensure npm >= 11.5.1 for OIDC Trusted Publishing
-        run: npm install -g --ignore-scripts npm@11.21.3 && npm --version
+      - name: Verify bundled npm >= 11.5.1 for OIDC Trusted Publishing
+        shell: bash
+        run: |
+          NPM_VER="$(npm --version)"
+          echo "Bundled npm version: ${NPM_VER}"
+          node -e '
+            const parts = process.argv[1].trim().split("-")[0].split(".").map(Number);
+            const ok = parts[0] > 11 || (parts[0] === 11 && (parts[1] > 5 || (parts[1] === 5 && parts[2] >= 1)));
+            if (!ok) {
+              console.error(`npm >= 11.5.1 required for OIDC Trusted Publishing, got ${process.argv[1]}`);
+              process.exit(1);
+            }
+          ' "$NPM_VER"
 
       - name: Install, build, typecheck, and test
         run: |
@@ -164,7 +175,7 @@ jobs:
 
       - name: Verify Python tests before packaging
         run: |
-          python -m pip install --only-binary :all: build==1.6.1 pytest==9.2.0 setuptools==84.2.1
+          python -m pip install --require-hashes --only-binary :all: -r .github/requirements-python-release.txt
           python -m pip install --no-deps --no-build-isolation -e ./python/evalvcr
           python -m unittest discover -s python/evalvcr/tests -t python/evalvcr/tests -v
           pytest python/evalvcr/tests examples/python-pytest/test_support_agent.py -v
