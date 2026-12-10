@@ -32,6 +32,18 @@ Header and text scans are linear in input length. Applied identically in TypeScr
 6. **Payment cards** -> `[REDACTED:PII]` when the candidate has a known IIN and passes Luhn, including 13–19 digit cards.
 7. **Email Addresses** -> `[REDACTED:PII]`.
 
-## Upgrading Pre-v0.2.0 Cassettes
+## Upgrading Older Cassettes
 
-Run `evalvcr scrub <dir> --check` to detect pre-v0.2.0 cassettes with newly covered secrets or stale fingerprints, then run `evalvcr scrub <dir> --write` to redact them and migrate fingerprints in place — or re-record once with `--mode record` (required if an older Python `wrap_client` cassette used a different default provider name).
+Newer releases can change what a cassette should contain:
+
+- **`v0.2.0`** expanded the 7-step scrubber to cover additional secret formats (DB/Redis credentials, query/fragment secrets, additional provider tokens, and inline credentials).
+- **`v0.2.1`** aligned TypeScript and Python canonical JSON for integer-index object keys (such as `"0"` or `"10"`) and own `__proto__` properties, and hardened bounded multi-pass scrubbing around redaction markers and adjacent emails. Requests with those shapes can hash to a different fingerprint than older cassettes, causing strict replay to fail until migrated.
+
+Migration is explicit and opt-in. Back up cassettes first, then check and rewrite in place:
+
+```bash
+evalvcr scrub <dir> --check
+evalvcr scrub <dir> --write
+```
+
+Re-record once with `--mode record` if an older Python `wrap_client` cassette used a different default provider name, or if an older cassette still does not replay after `evalvcr scrub <dir> --write`.
