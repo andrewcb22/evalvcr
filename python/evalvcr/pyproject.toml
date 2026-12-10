@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "evalvcr"
-version = "0.2.0"
+version = "0.2.1"
 description = "Local-first AI-agent & MCP evaluation and deterministic VCR cassette testing suite"
 readme = "README.md"
 license = "MIT"

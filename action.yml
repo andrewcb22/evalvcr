@@ -52,7 +52,7 @@ inputs:
   evalvcr-version:
     description: "npm version specifier to install when running evalvcr from npm (ignored if report-file is set)."
     required: false
-    default: "0.2.0"
+    default: "0.2.1"
 
 outputs:
   passed:

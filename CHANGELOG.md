@@ -5,18 +5,25 @@ This project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ## [Unreleased]
 
+## [0.2.1] - 2026-12-11
+
 ### Added
-- **JUnit XML output (`--format junit`)** for `evalvcr run` and `evalvcr export` in TypeScript and Python, with byte-identical output, zero dependencies, and unchanged exit codes (#74).
+- **JUnit XML output (`--format junit`)** for `evalvcr run` and `evalvcr export` across TypeScript and Python with byte-identical UTF-8 XML 1.0 output, defensive report handling, zero runtime dependencies, and unchanged exit codes ([#78](https://github.com/evalvcr/evalvcr/pull/78), thanks `@andrewcb22`).
+- **Runnable Offline Model Examples**: Added offline strict-replay recipes for Ollama `/api/chat` (`examples/ollama-local-rest`, [#56](https://github.com/evalvcr/evalvcr/pull/56), thanks `@s1reyash`), OpenAI-compatible local servers (`examples/openai-compatible-local` for vLLM / llama.cpp / LM Studio, [#81](https://github.com/evalvcr/evalvcr/pull/81), thanks `@chenxiaokeng666-prog`), and Azure OpenAI (`examples/azure-openai`, [#89](https://github.com/evalvcr/evalvcr/pull/89), thanks `@MeHalogen`).
+- **CLI `inspect --output` Parity**: Honored `--output <file>` when inspecting cassettes in TypeScript and added `--output <file>` support with UTF-8 pre-encoding and same-file overwrite guards in Python ([#69](https://github.com/evalvcr/evalvcr/pull/69), thanks `@chenxiaokeng666-prog`).
+- **Playground Navigation**: Fixed `Jump to span` and `Jump to seq` with active filters and strict companion-cassette linkage ([#68](https://github.com/evalvcr/evalvcr/pull/68), thanks `@chenxiaokeng666-prog`).
 
 ### Security
-- Hardened secret scrubbing around redaction markers and adjacent sensitive values, with up to four bounded passes; this is not a guarantee of convergence for every input.
-- Hardened SARIF artifact URIs against unsafe paths, URI schemes, and control characters.
-- Scrubbed sensitive values in cassette diff output.
+- Hardened secret scrubbing around redaction markers and adjacent sensitive values, with up to four bounded passes; this is not a guarantee of convergence for every input ([#82](https://github.com/evalvcr/evalvcr/pull/82)).
+- Hardened SARIF 2.1.0 artifact URIs against unsafe paths, URI schemes, control characters, and symlink loops across TypeScript, Python, Playground, and the Composite GitHub Action ([#82](https://github.com/evalvcr/evalvcr/pull/82)).
+- Scrubbed sensitive cassette names and interaction targets across all cassette diff statuses and output formats ([#82](https://github.com/evalvcr/evalvcr/pull/82)).
+- Hash-pinned Python CI/release dependencies, upgraded release workflow to Node 24, and added `fast-check` property-based fuzz tests ([#79](https://github.com/evalvcr/evalvcr/pull/79)).
 
 ### Changed
-- Improved TypeScript and Python canonical JSON parity for integer-index object keys and own `__proto__` properties. These corrections can change existing fingerprints and affect compatibility with previously recorded cassettes.
-- Cassette diffs now reject invalid dates and non-finite numbers, and replace only circular references rather than dropping every non-JSON value.
+- Improved TypeScript and Python canonical JSON parity for integer-index object keys and own `__proto__` properties ([#82](https://github.com/evalvcr/evalvcr/pull/82)). These corrections can change existing fingerprints and affect compatibility with previously recorded cassettes.
+- Schema validators (`validateCassetteV1`, `validateReportV1`, `validateDiffV1`, and CLI diff validation) reject nested non-finite numbers, while canonical JSON normalizes invalid `Date` values to `null`; cassette diffs preserve mixed-type acyclic values, match Python dict keys by canonical string form, and distinguish genuine back-references from literal `"[CIRCULAR]"` strings ([#82](https://github.com/evalvcr/evalvcr/pull/82), [#83](https://github.com/evalvcr/evalvcr/pull/83)).
 - Migration is explicit and opt-in: back up cassettes first, then run `evalvcr scrub <dir> --check` and, if appropriate, `evalvcr scrub <dir> --write`. Newly redacted secrets in old cassettes may require re-recording.
+- Synced CLI documentation, Action outputs, `CONTRIBUTING.md`, and Python `run --help` wording with implemented behavior ([#70](https://github.com/evalvcr/evalvcr/pull/70), thanks `@kartikbhai23`; [#76](https://github.com/evalvcr/evalvcr/pull/76) & [#84](https://github.com/evalvcr/evalvcr/pull/84), thanks `@forsakenhug`).
 
 ## [0.2.0] - 2026-12-08
 

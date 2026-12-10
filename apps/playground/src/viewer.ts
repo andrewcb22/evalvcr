@@ -55,7 +55,7 @@ function fnv1a32Hex(text: string): string {
   return (hash >>> 0).toString(16).padStart(8, "0").repeat(4).slice(0, 32);
 }
 
-export function reportToSarif(report: ReportV1, toolVersion = "0.2.0") {
+export function reportToSarif(report: ReportV1, toolVersion = "0.2.1") {
   const findings = collectReportFindings(report);
   const rulesMap = new Map<string, {
     id: string;

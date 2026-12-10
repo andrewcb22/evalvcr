@@ -1,7 +1,7 @@
 {
   "name": "@evalvcr/playground",
   "private": true,
-  "version": "0.2.0",
+  "version": "0.2.1",
   "description": "Interactive client-side trace waterfall, cassette drift, and evaluation report inspector for evalvcr",
   "type": "module",
   "license": "MIT",
