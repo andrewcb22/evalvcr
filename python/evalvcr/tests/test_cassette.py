@@ -200,6 +200,23 @@ class TestCyclesRegression(unittest.TestCase):
         self.assertEqual(nested_diffs, [{"path": "self", "expected": "[CIRCULAR]", "actual": {"self": "[CIRCULAR]"}}])
         json.dumps(nested_diffs)
 
+        self.assertEqual(diff_values([1, 2], {"a": 1}), [{"path": "<root>", "expected": [1, 2], "actual": {"a": 1}}])
+        self.assertEqual(
+            diff_values({"body": [1, 2]}, {"body": {"a": 1}}),
+            [{"path": "body", "expected": [1, 2], "actual": {"a": 1}}],
+        )
+        cyclic_obj: dict[str, object] = {"n": 1}
+        cyclic_obj["self"] = cyclic_obj
+        same_cyclic_obj: dict[str, object] = {"n": 1}
+        same_cyclic_obj["self"] = same_cyclic_obj
+        self.assertEqual(diff_values(cyclic_obj, same_cyclic_obj), [])
+        self.assertEqual(
+            diff_values(cyclic_obj, {"n": 1, "self": "[CIRCULAR]"}),
+            [{"path": "self", "expected": "[CIRCULAR]", "actual": "[CIRCULAR]"}],
+        )
+        self.assertEqual(diff_values({2: "two"}, {"2": "two"}), [])
+        self.assertEqual(diff_values({2: "two"}, {"2": "three"}), [{"path": "2", "expected": "two", "actual": "three"}])
+
 
 if __name__ == "__main__":
     unittest.main()

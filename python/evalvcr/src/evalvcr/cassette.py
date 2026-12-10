@@ -354,14 +354,14 @@ def sanitize_cassette_name(name: str) -> str:
     return cleaned or "default"
 
 
-def _diff_side(value: Any, ancestors: set[int]) -> Any:
+def _diff_side(value: Any, ancestors: dict[int, int]) -> Any:
     """Recursively replace ancestor cycles with [CIRCULAR] while keeping other values."""
     if not isinstance(value, (list, tuple, dict)):
         return value
     identity = id(value)
     if identity in ancestors:
         return "[CIRCULAR]"
-    ancestors.add(identity)
+    ancestors[identity] = len(ancestors)
     try:
         if isinstance(value, list):
             return [_diff_side(item, ancestors) for item in value]
@@ -369,34 +369,37 @@ def _diff_side(value: Any, ancestors: set[int]) -> Any:
             return tuple(_diff_side(item, ancestors) for item in value)
         return {k: _diff_side(v, ancestors) for k, v in value.items()}
     finally:
-        ancestors.remove(identity)
+        ancestors.pop(identity, None)
 
 
 def diff_values(expected: Any, actual: Any, path: str = "") -> list[dict[str, Any]]:
-    return _compare_diff_values(expected, actual, path, set(), set())
+    return _compare_diff_values(expected, actual, path, {}, {}, 0)
 
 
 def _compare_diff_values(
     expected: Any,
     actual: Any,
     path: str,
-    exp_ancestors: set[int],
-    act_ancestors: set[int],
+    exp_ancestors: dict[int, int],
+    act_ancestors: dict[int, int],
+    depth: int,
 ) -> list[dict[str, Any]]:
-    exp_cycle = isinstance(expected, (list, tuple, dict)) and id(expected) in exp_ancestors
-    act_cycle = isinstance(actual, (list, tuple, dict)) and id(actual) in act_ancestors
-    if exp_cycle or act_cycle:
-        safe_exp = "[CIRCULAR]" if exp_cycle else _diff_side(expected, exp_ancestors)
-        safe_act = "[CIRCULAR]" if act_cycle else _diff_side(actual, act_ancestors)
-        if canonical_json(safe_exp) == canonical_json(safe_act):
+    exp_depth = (
+        exp_ancestors.get(id(expected))
+        if isinstance(expected, (list, tuple, dict))
+        else None
+    )
+    act_depth = (
+        act_ancestors.get(id(actual))
+        if isinstance(actual, (list, tuple, dict))
+        else None
+    )
+    if exp_depth is not None or act_depth is not None:
+        if exp_depth is not None and act_depth is not None and exp_depth == act_depth:
             return []
+        safe_exp = "[CIRCULAR]" if exp_depth is not None else _diff_side(expected, exp_ancestors)
+        safe_act = "[CIRCULAR]" if act_depth is not None else _diff_side(actual, act_ancestors)
         return [{"path": path or "<root>", "expected": safe_exp, "actual": safe_act}]
-    if (
-        expected is not _MISSING
-        and actual is not _MISSING
-        and canonical_json(expected) == canonical_json(actual)
-    ):
-        return []
 
     if isinstance(expected, (list, tuple)) and isinstance(actual, (list, tuple)):
         diffs: list[dict[str, Any]] = []
@@ -409,8 +412,8 @@ def _compare_diff_values(
                     "actual": len(actual),
                 }
             )
-        exp_ancestors.add(id(expected))
-        act_ancestors.add(id(actual))
+        exp_ancestors[id(expected)] = depth
+        act_ancestors[id(actual)] = depth
         try:
             for idx in range(max_len):
                 child = f"{path}[{idx}]"
@@ -433,53 +436,62 @@ def _compare_diff_values(
                 else:
                     diffs.extend(
                         _compare_diff_values(
-                            expected[idx], actual[idx], child, exp_ancestors, act_ancestors
+                            expected[idx], actual[idx], child, exp_ancestors, act_ancestors, depth + 1
                         )
                     )
         finally:
-            exp_ancestors.remove(id(expected))
-            act_ancestors.remove(id(actual))
+            exp_ancestors.pop(id(expected), None)
+            act_ancestors.pop(id(actual), None)
         return diffs
 
     if isinstance(expected, dict) and isinstance(actual, dict):
         diffs = []
+        exp_by_str = {str(k): v for k, v in expected.items()}
+        act_by_str = {str(k): v for k, v in actual.items()}
         keys = sorted(
-            set(expected.keys()) | set(actual.keys()),
-            key=lambda key: str(key).encode("utf-16-be"),
+            set(exp_by_str.keys()) | set(act_by_str.keys()),
+            key=lambda key: key.encode("utf-16-be"),
         )
-        exp_ancestors.add(id(expected))
-        act_ancestors.add(id(actual))
+        exp_ancestors[id(expected)] = depth
+        act_ancestors[id(actual)] = depth
         try:
             for key in keys:
-                next_path = f"{path}.{key}" if path else str(key)
-                exp_has = key in expected
-                act_has = key in actual
+                next_path = f"{path}.{key}" if path else key
+                exp_has = key in exp_by_str
+                act_has = key in act_by_str
                 if not exp_has:
                     diffs.append(
                         {
                             "path": next_path,
                             "expected": None,
-                            "actual": _diff_side(actual[key], act_ancestors),
+                            "actual": _diff_side(act_by_str[key], act_ancestors),
                         }
                     )
                 elif not act_has:
                     diffs.append(
                         {
                             "path": next_path,
-                            "expected": _diff_side(expected[key], exp_ancestors),
+                            "expected": _diff_side(exp_by_str[key], exp_ancestors),
                             "actual": None,
                         }
                     )
                 else:
                     diffs.extend(
                         _compare_diff_values(
-                            expected[key], actual[key], next_path, exp_ancestors, act_ancestors
+                            exp_by_str[key], act_by_str[key], next_path, exp_ancestors, act_ancestors, depth + 1
                         )
                     )
         finally:
-            exp_ancestors.remove(id(expected))
-            act_ancestors.remove(id(actual))
+            exp_ancestors.pop(id(expected), None)
+            act_ancestors.pop(id(actual), None)
         return diffs
+
+    if (
+        expected is not _MISSING
+        and actual is not _MISSING
+        and canonical_json(expected) == canonical_json(actual)
+    ):
+        return []
 
     return [
         {

@@ -658,11 +658,11 @@ export function parseArtifactJson(
   };
 }
 
-function sanitizeDiffValue(value: unknown, ancestors: WeakSet<object>): unknown {
+function sanitizeDiffValue(value: unknown, ancestors: Map<object, number>): unknown {
   if (typeof value !== "object" || value === null) return value;
   if (ancestors.has(value)) return "[CIRCULAR]";
   if (value instanceof Date) return value;
-  ancestors.add(value);
+  ancestors.set(value, ancestors.size);
   try {
     if (Array.isArray(value)) {
       return value.map((item) => sanitizeDiffValue(item, ancestors));
@@ -690,35 +690,32 @@ export function diffValues(
   actual: unknown,
   path = ""
 ): DriftDiffItem[] {
-  return compareDiffValues(expected, actual, path, new WeakSet(), new WeakSet());
+  return compareDiffValues(expected, actual, path, new Map(), new Map(), 0);
 }
 
 function compareDiffValues(
   expected: unknown,
   actual: unknown,
   path: string,
-  expectedAncestors: WeakSet<object>,
-  actualAncestors: WeakSet<object>
+  expectedAncestors: Map<object, number>,
+  actualAncestors: Map<object, number>,
+  depth: number
 ): DriftDiffItem[] {
-  const expCycle = typeof expected === "object" && expected !== null && expectedAncestors.has(expected);
-  const actCycle = typeof actual === "object" && actual !== null && actualAncestors.has(actual);
-  if (expCycle || actCycle) {
-    const safeExp = expCycle ? "[CIRCULAR]" : sanitizeDiffValue(expected, expectedAncestors);
-    const safeAct = actCycle ? "[CIRCULAR]" : sanitizeDiffValue(actual, actualAncestors);
-    if (canonicalJson(safeExp) === canonicalJson(safeAct)) {
+  const expDepth = typeof expected === "object" && expected !== null ? expectedAncestors.get(expected) : undefined;
+  const actDepth = typeof actual === "object" && actual !== null ? actualAncestors.get(actual) : undefined;
+  if (expDepth !== undefined || actDepth !== undefined) {
+    if (expDepth !== undefined && actDepth !== undefined && expDepth === actDepth) {
       return [];
     }
+    const safeExp = expDepth !== undefined ? "[CIRCULAR]" : sanitizeDiffValue(expected, expectedAncestors);
+    const safeAct = actDepth !== undefined ? "[CIRCULAR]" : sanitizeDiffValue(actual, actualAncestors);
     return [{ path: path || "<root>", expected: safeExp, actual: safeAct }];
   }
-  if (canonicalJson(expected) === canonicalJson(actual)) {
-    return [];
-  }
 
-  if (typeof expected === "object" && expected !== null) expectedAncestors.add(expected);
-  if (typeof actual === "object" && actual !== null) actualAncestors.add(actual);
-
-  try {
-    if (Array.isArray(expected) && Array.isArray(actual)) {
+  if (Array.isArray(expected) && Array.isArray(actual)) {
+    expectedAncestors.set(expected, depth);
+    actualAncestors.set(actual, depth);
+    try {
       const diffs: DriftDiffItem[] = [];
       const maxLen = Math.max(expected.length, actual.length);
       if (expected.length !== actual.length) {
@@ -743,14 +740,21 @@ function compareDiffValues(
           });
         } else {
           diffs.push(
-            ...compareDiffValues(expected[i], actual[i], `${path}[${i}]`, expectedAncestors, actualAncestors)
+            ...compareDiffValues(expected[i], actual[i], `${path}[${i}]`, expectedAncestors, actualAncestors, depth + 1)
           );
         }
       }
       return diffs;
+    } finally {
+      expectedAncestors.delete(expected);
+      actualAncestors.delete(actual);
     }
+  }
 
-    if (isPlainObject(expected) && isPlainObject(actual)) {
+  if (isPlainObject(expected) && isPlainObject(actual)) {
+    expectedAncestors.set(expected, depth);
+    actualAncestors.set(actual, depth);
+    try {
       const diffs: DriftDiffItem[] = [];
       const keys = Array.from(
         new Set([...Object.keys(expected), ...Object.keys(actual)])
@@ -774,22 +778,26 @@ function compareDiffValues(
           diffs.push({ path: nextPath, expected: sanitizeDiffValue(expected[key], expectedAncestors), actual: undefined });
         } else {
           diffs.push(
-            ...compareDiffValues(expected[key], actual[key], nextPath, expectedAncestors, actualAncestors)
+            ...compareDiffValues(expected[key], actual[key], nextPath, expectedAncestors, actualAncestors, depth + 1)
           );
         }
       }
       return diffs;
+    } finally {
+      expectedAncestors.delete(expected);
+      actualAncestors.delete(actual);
     }
-
-    return [{
-      path: path || "<root>",
-      expected: sanitizeDiffValue(expected, expectedAncestors),
-      actual: sanitizeDiffValue(actual, actualAncestors),
-    }];
-  } finally {
-    if (typeof expected === "object" && expected !== null) expectedAncestors.delete(expected);
-    if (typeof actual === "object" && actual !== null) actualAncestors.delete(actual);
   }
+
+  if (canonicalJson(expected) === canonicalJson(actual)) {
+    return [];
+  }
+
+  return [{
+    path: path || "<root>",
+    expected: sanitizeDiffValue(expected, expectedAncestors),
+    actual: sanitizeDiffValue(actual, actualAncestors),
+  }];
 }
 
 function buildComparableEnvelope(interaction: CassetteInteractionV1): Record<string, unknown> {

@@ -175,6 +175,22 @@ describe("canonical and cyclic regression", () => {
     const nestedCycleDiffs = diffValues(aCycle, bCycle);
     expect(nestedCycleDiffs).toEqual([{ path: "self", expected: "[CIRCULAR]", actual: { self: "[CIRCULAR]" } }]);
     expect(() => JSON.stringify(nestedCycleDiffs)).not.toThrow();
+
+    // Mixed-type acyclic diffs must report actual values, never "[CIRCULAR]"
+    expect(diffValues([1, 2], { a: 1 })).toEqual([{ path: "<root>", expected: [1, 2], actual: { a: 1 } }]);
+    expect(diffValues({ body: [1, 2] }, { body: { a: 1 } })).toEqual([
+      { path: "body", expected: [1, 2], actual: { a: 1 } },
+    ]);
+
+    // Genuine back-reference must remain distinct from literal "[CIRCULAR]" string
+    const cyclicObj: Record<string, unknown> = { n: 1 };
+    cyclicObj.self = cyclicObj;
+    const sameCyclicObj: Record<string, unknown> = { n: 1 };
+    sameCyclicObj.self = sameCyclicObj;
+    expect(diffValues(cyclicObj, sameCyclicObj)).toEqual([]);
+    expect(diffValues(cyclicObj, { n: 1, self: "[CIRCULAR]" })).toEqual([
+      { path: "self", expected: "[CIRCULAR]", actual: "[CIRCULAR]" },
+    ]);
   });
   it("validates deeply nested metadata iteratively without overflowing the call stack", () => {
     let deep: unknown = 1;

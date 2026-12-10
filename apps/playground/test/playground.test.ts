@@ -1101,6 +1101,20 @@ describe("canonical edge cases", () => {
     expect(nested).toEqual([{ path: "self", expected: "[CIRCULAR]", actual: { self: "[CIRCULAR]" } }]);
     expect(() => JSON.stringify(nested)).not.toThrow();
 
+    expect(diffValues([1, 2], { a: 1 })).toEqual([{ path: "<root>", expected: [1, 2], actual: { a: 1 } }]);
+    expect(diffValues({ body: [1, 2] }, { body: { a: 1 } })).toEqual([
+      { path: "body", expected: [1, 2], actual: { a: 1 } },
+    ]);
+
+    const cyclicObj: Record<string, unknown> = { n: 1 };
+    cyclicObj.self = cyclicObj;
+    const sameCyclicObj: Record<string, unknown> = { n: 1 };
+    sameCyclicObj.self = sameCyclicObj;
+    expect(diffValues(cyclicObj, sameCyclicObj)).toEqual([]);
+    expect(diffValues(cyclicObj, { n: 1, self: "[CIRCULAR]" })).toEqual([
+      { path: "self", expected: "[CIRCULAR]", actual: "[CIRCULAR]" },
+    ]);
+
     let deep: unknown = 1;
     for (let i = 0; i < 10_000; i += 1) deep = [deep];
     const deepCassette = structuredClone(SAMPLE_CASSETTE_MCP_LLM) as unknown as Record<string, unknown>;
