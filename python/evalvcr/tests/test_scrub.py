@@ -141,5 +141,24 @@ class TestEmptySensitive(unittest.TestCase):
         self.assertEqual(res.value["api_key"], "")
 
 
+class TestScrubRegression(unittest.TestCase):
+    def test_markers_adjacent_emails_and_long_token_are_idempotent(self) -> None:
+        token = "AIza" + "a" * 50
+        values = [
+            "https://[REDACTED:PII]:password@example.com",
+            "https://user:[REDACTED:PII]@example.com",
+            "first@example.comsecond@example.org",
+            token,
+            "https://u:password@example.com/?token=" + token,
+        ]
+        for value in values:
+            with self.subTest(value=value):
+                result = scrub_text(value)
+                self.assertEqual(scrub_text(result), result)
+                self.assertNotIn("password@", result)
+                self.assertNotIn(token, result)
+        self.assertNotIn("second@example.org", scrub_text(values[2]))
+
+
 if __name__ == "__main__":
     unittest.main()

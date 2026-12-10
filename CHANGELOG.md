@@ -5,6 +5,16 @@ This project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ## [Unreleased]
 
+### Security
+- Hardened secret scrubbing around redaction markers and adjacent sensitive values, with up to four bounded passes; this is not a guarantee of convergence for every input.
+- Hardened SARIF artifact URIs against unsafe paths, URI schemes, and control characters.
+- Scrubbed sensitive values in cassette diff output.
+
+### Changed
+- Improved TypeScript and Python canonical JSON parity for integer-index object keys and own `__proto__` properties. These corrections can change existing fingerprints and affect compatibility with previously recorded cassettes.
+- Cassette diffs now reject invalid dates and non-finite numbers, and replace only circular references rather than dropping every non-JSON value.
+- Migration is explicit and opt-in: back up cassettes first, then run `evalvcr scrub <dir> --check` and, if appropriate, `evalvcr scrub <dir> --write`. Newly redacted secrets in old cassettes may require re-recording.
+
 ## [0.2.0] - 2026-12-08
 
 ### Security

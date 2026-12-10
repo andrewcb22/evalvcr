@@ -388,11 +388,16 @@ function redactUrlCredentials(
     const atIdx = auth.lastIndexOf("@");
     if (atIdx === -1) continue;
     const userInfo = auth.slice(0, atIdx);
-    const colonIdx = userInfo.indexOf(":");
+    let colonIdx = -1;
+    for (let i = 0; i < userInfo.length; i += 1) {
+      const marker = [REDACTED_SECRET, REDACTED_PII].find((value) => userInfo.startsWith(value, i));
+      if (marker) i += marker.length - 1;
+      else if (userInfo[i] === ":") { colonIdx = i; break; }
+    }
     if (colonIdx === -1 || colonIdx === userInfo.length - 1) continue;
     const passStart = sep + 3 + colonIdx + 1;
     const passEnd = sep + 3 + atIdx;
-    if (input.slice(passStart, passEnd) === REDACTED_SECRET) continue;
+    if ([REDACTED_SECRET, REDACTED_PII].includes(input.slice(passStart, passEnd))) continue;
 
     out += input.slice(cursor, passStart) + REDACTED_SECRET;
     cursor = passEnd;
@@ -442,7 +447,7 @@ const TOKEN_PATTERNS: ReadonlyArray<RegExp> = [
   /(?<![A-Za-z0-9_])SG\.[A-Za-z0-9_-]{22,}\.[A-Za-z0-9_-]{22,}/g,
   /(?<![A-Za-z0-9])(?:AKIA|ASIA)[0-9A-Z]{16}(?![A-Za-z0-9])/g,
   /(?<![A-Za-z0-9_])(?:FwoGZXIvYXdz|IQoJb3JpZ2luX2Vj)[A-Za-z0-9+/=]{40,}/g,
-  /(?<![A-Za-z0-9_])AIza[0-9A-Za-z_-]{35}/g,
+  /(?<![A-Za-z0-9_])AIza[0-9A-Za-z_-]{35,}/g,
   /(?<![A-Za-z0-9_])ya29\.[0-9A-Za-z._-]{16,}/g,
   /(?<![A-Za-z0-9_])xox[baprs]-[0-9A-Za-z-]{10,}/g,
   /(?<![A-Za-z0-9_-])eyJ[A-Za-z0-9_-]{10,}\.eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}={0,2}(?![A-Za-z0-9_-])/g,
@@ -539,7 +544,7 @@ function redactEmails(input: string): { text: string; count: number } {
       localStart -= 1;
     }
     if (localStart === at) continue;
-    if (localStart > 0 && isEmailLocalChar(input.charCodeAt(localStart - 1))) continue;
+    if (localStart > cursor && isEmailLocalChar(input.charCodeAt(localStart - 1))) continue;
     const local = input.slice(localStart, at);
     if (local.startsWith(".") || local.endsWith(".") || local.includes("..")) continue;
 
@@ -594,7 +599,7 @@ function recordRule(rules: string[], ruleId: string): void {
   }
 }
 
-export function scrubTextDetailed(input: string): ScrubTextDetailedResult {
+function scrubTextPass(input: string): ScrubTextDetailedResult {
   let current = input;
   let redactedCount = 0;
   const rulesApplied: string[] = [];
@@ -677,6 +682,20 @@ export function scrubTextDetailed(input: string): ScrubTextDetailedResult {
   }
 
   return { text: current, redactedCount, rulesApplied };
+}
+
+export function scrubTextDetailed(input: string): ScrubTextDetailedResult {
+  let text = input;
+  let redactedCount = 0;
+  const rulesApplied: string[] = [];
+  for (let pass = 0; pass < 4; pass += 1) {
+    const result = scrubTextPass(text);
+    redactedCount += result.redactedCount;
+    for (const rule of result.rulesApplied) recordRule(rulesApplied, rule);
+    if (result.text === text) break;
+    text = result.text;
+  }
+  return { text, redactedCount, rulesApplied };
 }
 
 export function scrubText(input: string): string {

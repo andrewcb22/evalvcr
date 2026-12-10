@@ -277,5 +277,18 @@ class TestDiffEngineAndCLI(unittest.TestCase):
                 self.assertNotIn("Traceback", proc.stderr)
 
 
+class TestDiffLeakRegression(unittest.TestCase):
+    def test_targets_and_names_scrubbed_in_all_statuses_and_formats(self) -> None:
+        secret = "sk-" + "a" * 30
+        request = {"method": "GET", "target": "https://example.com/?token=" + secret}
+        one = _make_interaction(0, request=request)
+        changed = _make_interaction(0, request={"method": "GET", "target": "https://example.com/?token=" + secret + "&x=1"})
+        for left, right in [([one], [one]), ([one], [changed]), ([one], []), ([], [one])]:
+            report = diff_cassettes(_make_cassette(secret, left), _make_cassette(secret, right))
+            self.assertNotIn(secret, json.dumps(report))
+            for fmt in ("pretty", "json", "markdown"):
+                self.assertNotIn(secret, format_cassette_diff(report, fmt))
+
+
 if __name__ == "__main__":
     unittest.main()

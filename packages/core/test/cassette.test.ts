@@ -4,12 +4,13 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import {
+  diffValues,
   CassetteDriftError,
   CassetteMissError,
   VCREngine,
   withVCR,
 } from "../src/cassette.js";
-import { canonicalJson, computeFingerprint } from "../src/schemas.js";
+import { canonicalJson, computeFingerprint, validateCassetteV1 } from "../src/schemas.js";
 
 const tempDirs: string[] = [];
 
@@ -142,5 +143,53 @@ describe("schemas & VCREngine", () => {
       execute: () => ({ response: {} }),
     });
     expect(() => vcrIncomplete.verifyComplete()).toThrow(CassetteDriftError);
+  });
+});
+
+
+describe("canonical and cyclic regression", () => {
+  it("sorts numeric and prototype keys and handles invalid dates", () => {
+    const obj = JSON.parse('{"2":2,"10":10,"__proto__":3}');
+    expect(canonicalJson(obj)).toBe('{"10":10,"2":2,"__proto__":3}');
+    expect(canonicalJson(new Date(NaN))).toBe("null");
+  });
+  it("compares circular values safely and omits undefined object properties", () => {
+    const left: Record<string, unknown> = { value: 1, ignored: undefined };
+    const right: Record<string, unknown> = { value: 2 };
+    left.self = left;
+    right.self = right;
+    expect(diffValues(left, right)).toEqual([{ path: "value", expected: 1, actual: 2 }]);
+    expect(diffValues({ a: undefined, x: 1 }, { x: 2 })).toEqual([{ path: "x", expected: 1, actual: 2 }]);
+    const cyclicExtra: Record<string, unknown> = { a: 1 };
+    cyclicExtra.loop = cyclicExtra;
+    const diffs = diffValues({ a: 1 }, cyclicExtra);
+    expect(diffs).toEqual([{ path: "loop", expected: undefined, actual: "[CIRCULAR]" }]);
+    expect(() => JSON.stringify(diffs)).not.toThrow();
+
+    const aCycle: Record<string, unknown> = {};
+    aCycle.self = aCycle;
+    const bCycle: Record<string, unknown> = {};
+    const cCycle: Record<string, unknown> = {};
+    bCycle.self = cCycle;
+    cCycle.self = bCycle;
+    const nestedCycleDiffs = diffValues(aCycle, bCycle);
+    expect(nestedCycleDiffs).toEqual([{ path: "self", expected: "[CIRCULAR]", actual: { self: "[CIRCULAR]" } }]);
+    expect(() => JSON.stringify(nestedCycleDiffs)).not.toThrow();
+  });
+  it("validates deeply nested metadata iteratively without overflowing the call stack", () => {
+    let deep: unknown = 1;
+    for (let i = 0; i < 10_000; i += 1) deep = [deep];
+    const cassette = {
+      schemaVersion: "evalvcr.cassette.v1",
+      id: "deep-id",
+      name: "deep-case",
+      createdAt: "2026-12-10T00:00:00.000Z",
+      updatedAt: "2026-12-10T00:00:00.000Z",
+      runtime: { language: "typescript", sdkVersion: "0.2.0" },
+      scrubbing: { enabled: true, redactedCount: 0, rulesApplied: [] },
+      metadata: { deep },
+      interactions: [],
+    };
+    expect(validateCassetteV1(cassette).valid).toBe(true);
   });
 });

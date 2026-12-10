@@ -8,7 +8,8 @@ recorded secrets and PII before writing `.evalvcr.json` cassettes to disk.
 
 | Version | Supported |
 | :--- | :--- |
-| `0.1.x` | Yes |
+| `0.2.x` | Yes |
+| `<0.2.0` | No |
 
 ## Reporting a Vulnerability
 

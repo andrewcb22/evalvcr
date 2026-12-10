@@ -658,3 +658,22 @@ test("renderMarkdownSummary derives severity counts when findingsBySeverity is a
   const stable = renderMarkdownSummary(withSummary, { includeMarker: false });
   assert.ok(stable.includes("| Findings (E / W / I) | 0 / 2 / 0 |"));
 });
+
+test("normalizeSarifUri rejects unsafe or ambiguous paths and normalizes safe paths", () => {
+  const fallback = "evalvcr.report.json";
+  for (const input of [
+    "C:foo", "D:relative", "C:/foreign/file.json", "C:\\\\foreign\\\\file.json",
+    "\\\\\\\\server\\\\share\\\\file.json", "//server/share/file.json", "../outside.json",
+    "https://example.com/x", "file:///tmp/x", "javascript:alert(1)",
+    "././file:/etc/passwd", "./C:relative",
+    "a/../b", "a\0b", "a\rb", "a\nb", "\\\\rooted\\\\x",
+    resolve(process.cwd(), "..", "outside.json"),
+  ]) assert.equal(normalizeSarifUri(input), fallback, JSON.stringify(input));
+  for (const [input, expected] of [
+    [".evalvcr/report.json", ".evalvcr/report.json"],
+    ["./evals/./report.json", "evals/report.json"],
+    ["a..b/report.json", "a..b/report.json"],
+    ["evals//report.json", "evals/report.json"],
+    [resolve(process.cwd(), "evals", "report.json"), "evals/report.json"],
+  ]) assert.equal(normalizeSarifUri(input), expected, JSON.stringify(input));
+});

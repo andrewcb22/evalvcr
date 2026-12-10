@@ -32,69 +32,63 @@ const VALID_REPORT_STATUSES: ReadonlySet<string> = new Set([
   "error",
 ]);
 
-function normalizeCanonical(value: unknown, seen?: WeakSet<object>): unknown {
-  if (value === null || value === undefined) {
-    return null;
-  }
-  if (typeof value === "boolean" || typeof value === "string") {
-    return value;
-  }
-  if (typeof value === "number") {
-    if (!Number.isFinite(value)) {
-      return null;
+function serializeCanonical(value: unknown, ancestors: WeakSet<object>): string {
+  if (value === null || value === undefined || typeof value === "function" || typeof value === "symbol") return "null";
+  if (typeof value === "bigint") return JSON.stringify(value.toString());
+  if (typeof value === "number") return Number.isFinite(value) ? JSON.stringify(value) : "null";
+  if (typeof value === "string" || typeof value === "boolean") return JSON.stringify(value);
+  if (value instanceof Date) return Number.isFinite(value.getTime()) ? JSON.stringify(value.toISOString()) : "null";
+  if (typeof value !== "object") return "null";
+  if (ancestors.has(value)) return JSON.stringify("[CIRCULAR]");
+  ancestors.add(value);
+  try {
+    if (Array.isArray(value)) {
+      return `[${Array.from({ length: value.length }, (_, i) => serializeCanonical(value[i], ancestors)).join(",")}]`;
     }
-    if (Object.is(value, -0)) {
-      return 0;
+    const obj = value as Record<string, unknown>;
+    const fields: string[] = [];
+    for (const key of Object.keys(obj).sort((a, b) => (a < b ? -1 : a > b ? 1 : 0))) {
+      const prop = obj[key];
+      if (prop === undefined || typeof prop === "function" || typeof prop === "symbol") continue;
+      fields.push(`${JSON.stringify(key)}:${serializeCanonical(prop, ancestors)}`);
     }
-    return value;
+    return `{${fields.join(",")}}`;
+  } finally {
+    ancestors.delete(value);
   }
-  if (typeof value === "bigint") {
-    return value.toString();
-  }
-  if (typeof value === "function" || typeof value === "symbol") {
-    return null;
-  }
-  if (value instanceof Date) {
-    return value.toISOString();
-  }
-  if (typeof value === "object") {
-    const ancestors = seen ?? new WeakSet<object>();
-    if (ancestors.has(value)) {
-      return "[CIRCULAR]";
-    }
-    ancestors.add(value);
-    try {
-      if (Array.isArray(value)) {
-        return value.map((item) =>
-          item === undefined || typeof item === "function" || typeof item === "symbol"
-            ? null
-            : normalizeCanonical(item, ancestors)
-        );
-      }
-      const obj = value as Record<string, unknown>;
-      const keys = Object.keys(obj).sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
-      const sorted: Record<string, unknown> = {};
-      for (const key of keys) {
-        const prop = obj[key];
-        if (
-          prop === undefined ||
-          typeof prop === "function" ||
-          typeof prop === "symbol"
-        ) {
-          continue;
-        }
-        sorted[key] = normalizeCanonical(prop, ancestors);
-      }
-      return sorted;
-    } finally {
-      ancestors.delete(value);
-    }
-  }
-  return null;
 }
 
 export function canonicalJson(value: unknown): string {
-  return JSON.stringify(normalizeCanonical(value));
+  return serializeCanonical(value, new WeakSet<object>());
+}
+
+function collectNonFinite(root: unknown, errors: string[]): void {
+  const seen = new WeakSet<object>();
+  const stack: Array<[unknown, string]> = [[root, "$"]];
+  while (stack.length > 0) {
+    const [value, path] = stack.pop()!;
+    if (typeof value === "number") {
+      if (!Number.isFinite(value)) {
+        errors.push(`${path} must be a finite number`);
+      }
+      continue;
+    }
+    if (value === null || typeof value !== "object" || seen.has(value)) {
+      continue;
+    }
+    seen.add(value);
+    if (Array.isArray(value)) {
+      for (let i = value.length - 1; i >= 0; i -= 1) {
+        stack.push([value[i], `${path}[${i}]`]);
+      }
+    } else {
+      const keys = Object.keys(value);
+      for (let i = keys.length - 1; i >= 0; i -= 1) {
+        const key = keys[i]!;
+        stack.push([(value as Record<string, unknown>)[key], `${path}.${key}`]);
+      }
+    }
+  }
 }
 
 export function buildFingerprintEnvelopeFromScrubbed(
@@ -200,7 +194,7 @@ export function validateCassetteV1(input: unknown): ValidationResult<CassetteV1>
     if (typeof input.scrubbing.enabled !== "boolean") {
       errors.push("scrubbing.enabled must be a boolean");
     }
-    if (typeof input.scrubbing.redactedCount !== "number") {
+    if ((typeof input.scrubbing.redactedCount !== "number" || !Number.isFinite(input.scrubbing.redactedCount))) {
       errors.push("scrubbing.redactedCount must be a number");
     }
     if (!Array.isArray(input.scrubbing.rulesApplied)) {
@@ -234,7 +228,7 @@ export function validateCassetteV1(input: unknown): ValidationResult<CassetteV1>
       if (typeof item.timestamp !== "string") {
         errors.push(`${prefix}.timestamp must be a string`);
       }
-      if (typeof item.durationMs !== "number" || item.durationMs < 0) {
+      if (typeof item.durationMs !== "number" || !Number.isFinite(item.durationMs) || item.durationMs < 0) {
         errors.push(`${prefix}.durationMs must be a non-negative number`);
       }
       if (!isRecord(item.request) || typeof item.request.target !== "string") {
@@ -246,6 +240,10 @@ export function validateCassetteV1(input: unknown): ValidationResult<CassetteV1>
     });
   }
 
+  if (errors.length > 0) {
+    return { valid: false, errors };
+  }
+  collectNonFinite(input, errors);
   if (errors.length > 0) {
     return { valid: false, errors };
   }
@@ -266,7 +264,7 @@ export function validateReportV1(input: unknown): ValidationResult<ReportV1> {
   if (typeof input.createdAt !== "string") {
     errors.push("createdAt must be an ISO-8601 string");
   }
-  if (typeof input.durationMs !== "number" || input.durationMs < 0) {
+  if (typeof input.durationMs !== "number" || !Number.isFinite(input.durationMs) || input.durationMs < 0) {
     errors.push("durationMs must be a non-negative number");
   }
   if (typeof input.mode !== "string" || !VALID_MODES.has(input.mode)) {
@@ -285,7 +283,7 @@ export function validateReportV1(input: unknown): ValidationResult<ReportV1> {
       errors.push("runtime.version must be a string");
     }
   }
-  if (typeof input.threshold !== "number") {
+  if (typeof input.threshold !== "number" || !Number.isFinite(input.threshold)) {
     errors.push("threshold must be a number");
   }
   if (
@@ -315,7 +313,7 @@ export function validateReportV1(input: unknown): ValidationResult<ReportV1> {
       "findingsCount",
     ];
     for (const key of requiredNums) {
-      if (typeof input.summary[key] !== "number") {
+      if (typeof input.summary[key] !== "number" || !Number.isFinite(input.summary[key])) {
         errors.push(`summary.${key} must be a number`);
       }
     }
@@ -330,6 +328,10 @@ export function validateReportV1(input: unknown): ValidationResult<ReportV1> {
     errors.push("findings must be an array");
   }
 
+  if (errors.length > 0) {
+    return { valid: false, errors };
+  }
+  collectNonFinite(input, errors);
   if (errors.length > 0) {
     return { valid: false, errors };
   }

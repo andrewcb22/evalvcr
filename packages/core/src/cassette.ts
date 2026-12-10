@@ -131,15 +131,59 @@ function isPlainObject(value: unknown): value is Record<string, unknown> {
   return proto === Object.prototype || proto === null;
 }
 
+function sanitizeDiffValue(value: unknown, ancestors: WeakSet<object>): unknown {
+  if (typeof value !== "object" || value === null) return value;
+  if (ancestors.has(value)) return "[CIRCULAR]";
+  if (value instanceof Date) return value;
+  ancestors.add(value);
+  try {
+    if (Array.isArray(value)) {
+      return value.map((item) => sanitizeDiffValue(item, ancestors));
+    }
+    if (isPlainObject(value)) {
+      const out: Record<string, unknown> = {};
+      for (const key of Object.keys(value)) {
+        Object.defineProperty(out, key, {
+          value: sanitizeDiffValue(value[key], ancestors),
+          enumerable: true,
+          writable: true,
+          configurable: true,
+        });
+      }
+      return out;
+    }
+    return value;
+  } finally {
+    ancestors.delete(value);
+  }
+}
+
 export function diffValues(
   expected: unknown,
   actual: unknown,
   path = ""
 ): DriftDiffItem[] {
+  return compareDiffValues(expected, actual, path, new WeakSet(), new WeakSet());
+}
+
+function compareDiffValues(expected: unknown, actual: unknown, path: string, expectedAncestors: WeakSet<object>, actualAncestors: WeakSet<object>): DriftDiffItem[] {
+  const expCycle = typeof expected === "object" && expected !== null && expectedAncestors.has(expected);
+  const actCycle = typeof actual === "object" && actual !== null && actualAncestors.has(actual);
+  if (expCycle || actCycle) {
+    const safeExp = expCycle ? "[CIRCULAR]" : sanitizeDiffValue(expected, expectedAncestors);
+    const safeAct = actCycle ? "[CIRCULAR]" : sanitizeDiffValue(actual, actualAncestors);
+    if (canonicalJson(safeExp) === canonicalJson(safeAct)) {
+      return [];
+    }
+    return [{ path: path || "<root>", expected: safeExp, actual: safeAct }];
+  }
   if (canonicalJson(expected) === canonicalJson(actual)) {
     return [];
   }
 
+  if (typeof expected === "object" && expected !== null) expectedAncestors.add(expected);
+  if (typeof actual === "object" && actual !== null) actualAncestors.add(actual);
+  try {
   if (Array.isArray(expected) && Array.isArray(actual)) {
     const diffs: DriftDiffItem[] = [];
     const maxLen = Math.max(expected.length, actual.length);
@@ -155,16 +199,16 @@ export function diffValues(
         diffs.push({
           path: `${path}[${i}]`,
           expected: undefined,
-          actual: actual[i],
+          actual: sanitizeDiffValue(actual[i], actualAncestors),
         });
       } else if (i >= actual.length) {
         diffs.push({
           path: `${path}[${i}]`,
-          expected: expected[i],
+          expected: sanitizeDiffValue(expected[i], expectedAncestors),
           actual: undefined,
         });
       } else {
-        diffs.push(...diffValues(expected[i], actual[i], `${path}[${i}]`));
+        diffs.push(...compareDiffValues(expected[i], actual[i], `${path}[${i}]`, expectedAncestors, actualAncestors));
       }
     }
     return diffs;
@@ -177,20 +221,29 @@ export function diffValues(
     ).sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
     for (const key of keys) {
       const nextPath = path ? `${path}.${key}` : key;
-      const expHas = Object.prototype.hasOwnProperty.call(expected, key);
-      const actHas = Object.prototype.hasOwnProperty.call(actual, key);
+      const expHas = Object.prototype.hasOwnProperty.call(expected, key) && expected[key] !== undefined && typeof expected[key] !== "function" && typeof expected[key] !== "symbol";
+      const actHas = Object.prototype.hasOwnProperty.call(actual, key) && actual[key] !== undefined && typeof actual[key] !== "function" && typeof actual[key] !== "symbol";
+      if (!expHas && !actHas) continue;
       if (!expHas) {
-        diffs.push({ path: nextPath, expected: undefined, actual: actual[key] });
+        diffs.push({ path: nextPath, expected: undefined, actual: sanitizeDiffValue(actual[key], actualAncestors) });
       } else if (!actHas) {
-        diffs.push({ path: nextPath, expected: expected[key], actual: undefined });
+        diffs.push({ path: nextPath, expected: sanitizeDiffValue(expected[key], expectedAncestors), actual: undefined });
       } else {
-        diffs.push(...diffValues(expected[key], actual[key], nextPath));
+        diffs.push(...compareDiffValues(expected[key], actual[key], nextPath, expectedAncestors, actualAncestors));
       }
     }
     return diffs;
   }
 
-  return [{ path: path || "<root>", expected, actual }];
+  return [{
+    path: path || "<root>",
+    expected: sanitizeDiffValue(expected, expectedAncestors),
+    actual: sanitizeDiffValue(actual, actualAncestors),
+  }];
+  } finally {
+    if (typeof expected === "object" && expected !== null) expectedAncestors.delete(expected);
+    if (typeof actual === "object" && actual !== null) actualAncestors.delete(actual);
+  }
 }
 
 export class VCREngine implements VCRController {

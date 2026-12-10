@@ -10,37 +10,41 @@ export const ACTION_EVALVCR_VERSION = "0.2.0";
 const SARIF_URI_DEFAULT = "evalvcr.report.json";
 
 export function normalizeSarifUri(rawFile) {
-  if (typeof rawFile !== "string" || rawFile.trim().length === 0) {
+  if (typeof rawFile !== "string" || /[\x00-\x1f\x7f-\x9f]/.test(rawFile)) {
     return SARIF_URI_DEFAULT;
   }
   const trimmed = rawFile.trim();
-  let target = trimmed.replace(/\\/g, "/");
-  if (target.startsWith("//") || /^[a-zA-Z][a-zA-Z0-9+.-]*:\/\//.test(target)) {
+  if (!trimmed || /^(?:\\\\|\/\/)/.test(trimmed)) return SARIF_URI_DEFAULT;
+  if (process.platform === "win32" && /^[\\/]/.test(trimmed)) return SARIF_URI_DEFAULT;
+
+  // Drive-relative paths are ambiguous even on Windows. A foreign drive or a
+  // Windows-rooted path is not a native absolute path on POSIX runners.
+  const drive = /^[a-zA-Z]:/.test(trimmed);
+  if (drive && !/^[a-zA-Z]:[\\/]/.test(trimmed)) return SARIF_URI_DEFAULT;
+  if (process.platform !== "win32" && (drive || trimmed.startsWith("\\"))) {
     return SARIF_URI_DEFAULT;
   }
-  // Linux runners treat "C:/..." as relative. Reject that shape before relative().
-  if (!isAbsolute(trimmed) && /^[a-zA-Z]:\//.test(target)) {
+  if (!drive && /^[a-zA-Z][a-zA-Z0-9+.-]*:/.test(trimmed)) {
     return SARIF_URI_DEFAULT;
   }
-  if (/^[a-zA-Z]:\//.test(target) || isAbsolute(trimmed)) {
-    const rel = relative(process.cwd(), trimmed);
-    if (!rel || rel.startsWith("..") || isAbsolute(rel)) {
-      return SARIF_URI_DEFAULT;
-    }
-    target = rel.replace(/\\/g, "/");
+  if (trimmed.split(/[\\/]/).includes("..")) return SARIF_URI_DEFAULT;
+
+  let target = trimmed;
+  if (isAbsolute(trimmed)) {
+    target = relative(process.cwd(), trimmed);
+    if (!target || isAbsolute(target)) return SARIF_URI_DEFAULT;
   }
-  if (/^[a-zA-Z]:\//.test(target)) {
+  target = target.replace(/\\/g, "/");
+  if (/^[a-zA-Z]:/.test(target) || target.startsWith("/") || /^[a-zA-Z][a-zA-Z0-9+.-]*:/.test(target)) {
     return SARIF_URI_DEFAULT;
   }
-  if (
-    target === ".." ||
-    target.endsWith("/..") ||
-    target.startsWith("../") ||
-    target.includes("/../")
-  ) {
+  const segments = target.split("/");
+  if (segments.includes("..")) return SARIF_URI_DEFAULT;
+  const result = segments.filter((part) => part !== "" && part !== ".").join("/");
+  if (!result || /^[a-zA-Z]:/.test(result) || /^[a-zA-Z][a-zA-Z0-9+.-]*:/.test(result)) {
     return SARIF_URI_DEFAULT;
   }
-  return target.replace(/^\.\//, "") || SARIF_URI_DEFAULT;
+  return result;
 }
 
 function severityRank(level) {
