@@ -1,6 +1,6 @@
 # @evalvcr/storage-neon
 
-Optional [Neon](https://neon.com) Serverless Postgres PR-branch evaluation run history storage adapter for `evalvcr` — zero third-party runtime dependencies, compatible with Neon's HTTPS SQL endpoint or any injected `SqlExecutor`.
+First-party [Neon](https://neon.com) Serverless Postgres PR-branch evaluation run history storage adapter for `evalvcr` — zero third-party runtime dependencies, compatible with Neon's HTTPS SQL endpoint or any injected `SqlExecutor`.
 
 Local `evalvcr` runs require **no** database server (they default to `node:sqlite` on Node `22.5+` with automatic JSON fallback on Node 20, alongside Git-committed JSON cassettes). Add `@evalvcr/storage-neon` when you want self-hosted branch-per-PR run history and score regression tracking in [Neon](https://neon.com) Postgres.
 

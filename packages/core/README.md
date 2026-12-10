@@ -160,8 +160,9 @@ Exit codes: `0` = passed, `1` = threshold / drift / `--fail-on` failure, `2` = i
 
 ## Documentation & Links
 
-- **[Documentation (Mintlify)](https://evalvcr.mintlify.site)** — [Quickstart](https://evalvcr.mintlify.site/quickstart) · [CLI](https://evalvcr.mintlify.site/cli) · [VCR Cassettes](https://evalvcr.mintlify.site/vcr-cassettes) · [MCP & SDKs](https://evalvcr.mintlify.site/mcp-and-sdks) · [Scorers](https://evalvcr.mintlify.site/scorers) · [Python](https://evalvcr.mintlify.site/python) · [GitHub Action](https://evalvcr.mintlify.site/ci-and-action)
+- **[Documentation (Mintlify)](https://evalvcr.mintlify.site)** — [Quickstart](https://evalvcr.mintlify.site/quickstart) · [CLI](https://evalvcr.mintlify.site/cli) · [VCR Cassettes](https://evalvcr.mintlify.site/vcr-cassettes) · [MCP & SDKs](https://evalvcr.mintlify.site/mcp-and-sdks) · [Scorers](https://evalvcr.mintlify.site/scorers) · [Python](https://evalvcr.mintlify.site/python) · [GitHub Action & Neon Self-Hosting](https://evalvcr.mintlify.site/ci-and-action#optional-neon-pr-branch-storage)
 - **[Interactive Playground](https://evalvcr.vercel.app)** — Inspect `.evalvcr.json` cassettes, trace waterfalls, drift diffs, and SARIF findings locally in your browser.
+- **Companion Packages:** [`@evalvcr/scorers`](https://www.npmjs.com/package/@evalvcr/scorers) (22 atomic scorers & SARIF guards) · [`@evalvcr/storage-neon`](https://www.npmjs.com/package/@evalvcr/storage-neon) (self-hosted [Neon](https://neon.com) Serverless Postgres PR-branch run history)
 - **[Runnable Examples](https://github.com/evalvcr/evalvcr/tree/main/examples)** · **[Contributing](https://github.com/evalvcr/evalvcr/blob/main/CONTRIBUTING.md)** · **[Security Policy](https://github.com/evalvcr/evalvcr/blob/main/SECURITY.md)** · **[Changelog](https://github.com/evalvcr/evalvcr/blob/main/CHANGELOG.md)**
 
 ## License
