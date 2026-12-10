@@ -405,7 +405,11 @@ def build_parser() -> _StrictArgumentParser:
         default="error",
     )
     run_p.add_argument("--cassette-dir", default=".evalvcr/cassettes")
-    run_p.add_argument("--filter", default=None, help="fnmatch filter on suite name or file")
+    run_p.add_argument(
+        "--filter",
+        default=None,
+        help="Match a suite name, file path, or case name by substring or glob (case-insensitive).",
+    )
     run_p.add_argument("--output", default=None)
 
     inspect_p = sub.add_parser("inspect", help="Inspect a Cassette v1 or Report v1 JSON file")
