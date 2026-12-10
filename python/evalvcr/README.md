@@ -51,7 +51,7 @@ python -m evalvcr init ./my-eval --ci
 python -m evalvcr diff baseline.evalvcr.json actual.evalvcr.json --format pretty
 ```
 
-The package exports 22 scorers (12 quality/tool/budget, 9 security/integrity guards including `ssrf_url_guard`, and cached `llm_judge`). `--check` exits `1` when secrets or stale fingerprints remain.
+The package exports 22 scorers (12 quality/tool/budget, 9 security/integrity guards including `ssrf_url_guard`, and cached `llm_judge`) plus sync/async interceptors (`wrap_client`, `wrap_google_genai`, `wrap_http_call`, `wrap_async_http_client` for `httpx.AsyncClient` streaming, `wrap_mcp_stdio`, and `wrap_mcp_http`). `--check` exits `1` when secrets or stale fingerprints remain.
 
 ## Links
 

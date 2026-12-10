@@ -9,7 +9,7 @@ import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, describe, expect, it } from "vitest";
 import { CassetteDriftError, withVCR } from "../src/cassette.js";
-import { wrapAnthropic, wrapOpenAI } from "../src/interceptors/index.js";
+import { createVCRFetch, wrapAnthropic, wrapOpenAI } from "../src/interceptors/index.js";
 import { validateCassetteV1 } from "../src/schemas.js";
 
 const tempDirs: string[] = [];
@@ -280,9 +280,10 @@ describe("OpenAI & Anthropic streaming VCR replay", () => {
     });
   });
 
-  it("replays a TypeScript-recorded OpenAI stream strictly in Python wrap_client", async () => {
-    const pyExe = findPython();
-    if (!pyExe) return;
+  it.skipIf(!findPython())(
+    "replays a TypeScript-recorded OpenAI stream strictly in Python wrap_client",
+    async () => {
+    const pyExe = findPython()!;
 
     const dir = makeTempDir();
     await withVCR({ name: "stream-interop", cassetteDir: dir, mode: "record" }, async (vcr) => {
@@ -328,6 +329,95 @@ describe("OpenAI & Anthropic streaming VCR replay", () => {
     expect(proc.status, proc.stderr).toBe(0);
     const chunks = JSON.parse(proc.stdout) as Array<{ choices: Array<{ delta: { content: string } }> }>;
     expect(chunks.map((c) => c.choices[0]!.delta.content).join("")).toBe("cross-lang");
+  }, 15_000);
+
+  it.skipIf(!findPython())(
+    "maintains bidirectional strict HTTP streaming interop between TS createVCRFetch and Python wrap_async_http_client",
+    async () => {
+    const pyExe = findPython()!;
+
+    const dir = makeTempDir();
+    const url = "https://api.example.com/v1/events";
+    const body = { prompt: "stream check", stream: true };
+
+    // 1) TypeScript createVCRFetch records -> Python wrap_async_http_client replays strictly via stream()
+    await withVCR({ name: "ts-to-py-async-http", cassetteDir: dir, mode: "record" }, async (vcr) => {
+      const vcrFetch = createVCRFetch(vcr, async () => {
+        return new Response("data: ts-chunk-1\n\ndata: ts-chunk-2\n\n", {
+          status: 200,
+          headers: { "content-type": "text/event-stream" },
+        });
+      });
+      const res = await vcrFetch(url, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify(body),
+      });
+      expect(res.status).toBe(200);
+      await res.text();
+    });
+
+    const sep = process.platform === "win32" ? ";" : ":";
+    const pyEnv = {
+      ...process.env,
+      PYTHONPATH: [pySrcPath, process.env.PYTHONPATH].filter(Boolean).join(sep),
+      PYTHONIOENCODING: "utf-8",
+    };
+
+    const pyReplayAndRecord = `
+import asyncio, json, sys
+from evalvcr import CassetteVCR, wrap_async_http_client
+
+class Dead:
+    def stream(self, *a, **k): raise AssertionError("no live")
+
+class FakeResp:
+    status_code = 200
+    headers = {"content-type": "text/event-stream"}
+    async def aiter_bytes(self):
+        yield b"data: py-chunk-1\\n\\n"
+        yield b"data: py-chunk-2\\n\\n"
+    async def aclose(self): pass
+
+class FakeCtx:
+    async def __aenter__(self): return FakeResp()
+    async def __aexit__(self, *a): return False
+
+class FakeClient:
+    def stream(self, *a, **k): return FakeCtx()
+
+async def main(cassette_dir):
+    async with CassetteVCR("ts-to-py-async-http", cassette_dir=cassette_dir, mode="strict") as vcr:
+        c = wrap_async_http_client(vcr, Dead())
+        async with c.stream("POST", "${url}", json=json.loads(${JSON.stringify(JSON.stringify(body))})) as resp:
+            lines = [line async for line in resp.aiter_lines()]
+
+    async with CassetteVCR("py-to-ts-async-http", cassette_dir=cassette_dir, mode="record") as vcr:
+        c = wrap_async_http_client(vcr, FakeClient())
+        async with c.stream("POST", "${url}", json=json.loads(${JSON.stringify(JSON.stringify(body))})) as resp:
+            _ = await resp.aread()
+    print(json.dumps(lines))
+
+asyncio.run(main(sys.argv[1]))
+`;
+
+    const proc = spawnSync(pyExe, ["-c", pyReplayAndRecord, dir], { encoding: "utf8", env: pyEnv });
+    expect(proc.status, proc.stderr).toBe(0);
+    expect(JSON.parse(proc.stdout)).toEqual(["data: ts-chunk-1", "", "data: ts-chunk-2", ""]);
+
+    // 2) Python wrap_async_http_client recorded -> TypeScript createVCRFetch replays strictly
+    await withVCR({ name: "py-to-ts-async-http", cassetteDir: dir, mode: "strict" }, async (vcr) => {
+      const deadFetch = createVCRFetch(vcr, async () => {
+        throw new Error("live fetch forbidden");
+      });
+      const res = await deadFetch(url, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify(body),
+      });
+      expect(res.status).toBe(200);
+      expect(await res.text()).toBe("data: py-chunk-1\n\ndata: py-chunk-2\n\n");
+    });
   }, 15_000);
 
   it("throws CassetteDriftError on strict stream replay when the user prompt changes", async () => {

@@ -1244,3 +1244,11 @@ def wrap_google_genai(vcr: CassetteVCR, client: Any, *, passthrough: bool | None
         target=client,
         passthrough=allow_passthrough,
     )
+
+
+from evalvcr.async_http import (  # noqa: E402, F401
+    AsyncVCRHttpClient,
+    AsyncVCRHttpResponse,
+    AsyncVCRStreamContext,
+    wrap_async_http_client,
+)

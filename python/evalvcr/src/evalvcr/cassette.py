@@ -999,6 +999,37 @@ class CassetteVCR:
         self._consumed_indices.add(matched_index)
         return self._recorded[matched_index]
 
+    def _begin_recording(
+        self,
+        kind: str,
+        provider: str,
+        request: dict[str, Any],
+    ) -> tuple[int, Any, str, float]:
+        scrubbed_req, fingerprint = self._prepare_interaction_request(
+            kind, provider, request
+        )
+        slot = len(self._captured)
+        self._captured.append(None)  # type: ignore[arg-type]
+        return slot, scrubbed_req, fingerprint, time.perf_counter()
+
+    def _commit_recording(
+        self,
+        slot: int,
+        kind: str,
+        provider: str,
+        request: dict[str, Any],
+        scrubbed_req: Any,
+        fingerprint: str,
+        result: dict[str, Any],
+        start_ts: float,
+    ) -> dict[str, Any]:
+        duration_ms = max(0.0, round((time.perf_counter() - start_ts) * 1000.0, 2))
+        interaction = self._record_interaction(
+            kind, provider, request, scrubbed_req, fingerprint, result, duration_ms
+        )
+        self._captured[slot] = interaction
+        return interaction
+
     def interact(
         self,
         kind: str,

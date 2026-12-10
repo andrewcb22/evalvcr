@@ -61,6 +61,27 @@ with CassetteVCR("gemini", mode="strict") as vcr:
 
 A changed user prompt in `strict` mode raises `CassetteDriftError` with a field-level diff and does not call the live client. Cassettes recorded by TypeScript `wrapGoogleGenAI` replay here with the same SHA-256.
 
+### Async `httpx` Streaming (`wrap_async_http_client`)
+
+For async Python stacks using `httpx.AsyncClient` directly, `wrap_async_http_client` intercepts `request()`, `send()`, and `async with client.stream(...)` via duck-typing without adding `httpx` as a required dependency:
+
+```python
+import httpx
+from evalvcr import CassetteVCR, wrap_async_http_client
+
+# Record once locally with mode="auto" (or mode="record"), then switch to mode="strict" in CI:
+async with CassetteVCR("async-sse", mode="auto") as vcr:
+    async with wrap_async_http_client(vcr, httpx.AsyncClient()) as client:
+        async with client.stream(
+            "POST",
+            "https://api.openai.com/v1/chat/completions",
+            json={"model": "gpt-4o-mini", "stream": True, "messages": [{"role": "user", "content": "hi"}]},
+        ) as resp:
+            lines = [line async for line in resp.aiter_lines()]
+```
+
+With scrubbing enabled (the default), headers, query parameters, JSON sensitive fields, and streamed chunks (including secrets split across chunk boundaries or declared charsets) are redacted before writing `evalvcr.cassette.v1`. When requests use the same structured JSON body (e.g. `json={...}` in `wrap_async_http_client`, `body={...}` in `wrap_http_call`, or JSON strings parsed by TypeScript `createVCRFetch`), `http.fetch` SHA-256 fingerprints stay identical across Python and TypeScript.
+
 ## Using the Python CLI
 
 Run `define_eval(...)` suites or inspect/scrub/export artifacts directly:
