@@ -5,6 +5,9 @@ This project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ## [Unreleased]
 
+### Added
+- **JUnit XML output (`--format junit`)** for `evalvcr run` and `evalvcr export` in TypeScript and Python, with byte-identical output, zero dependencies, and unchanged exit codes (#74).
+
 ### Security
 - Hardened secret scrubbing around redaction markers and adjacent sensitive values, with up to four bounded passes; this is not a guarantee of convergence for every input.
 - Hardened SARIF artifact URIs against unsafe paths, URI schemes, and control characters.

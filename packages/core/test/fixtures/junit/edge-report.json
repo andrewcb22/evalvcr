@@ -1,0 +1,47 @@
+{
+  "schemaVersion": "evalvcr.report.v1",
+  "runId": "run-junit-edge",
+  "createdAt": "2026-12-10T00:00:00.000Z",
+  "mode": "replay",
+  "runtime": { "language": "typescript", "version": "v22.0.0" },
+  "threshold": 0.5,
+  "status": "failed",
+  "exitCode": 1,
+  "summary": {
+    "suitesTotal": 3, "suitesPassed": 0, "casesTotal": 2, "casesPassed": 0, "casesFailed": 2,
+    "trialsTotal": 2, "averageScore": 0, "passRate": 0, "totalDurationMs": 0,
+    "totalTokens": 0, "totalCostUsd": 0, "findingsCount": 2,
+    "findingsBySeverity": { "error": 1, "warning": 1, "info": 0 }
+  },
+  "durationMs": 1e306,
+  "suites": [
+    { "name": "no cases", "file": "a.eval.ts", "threshold": 0.5, "durationMs": -5 },
+    { "name": "bad cases", "file": "b.eval.ts", "threshold": 0.5, "durationMs": 1, "cases": "nope" },
+    {
+      "name": "odd\r\nsuite",
+      "file": "c.eval.ts",
+      "threshold": "0.5",
+      "durationMs": 1e24,
+      "cases": [
+        {
+          "name": "huge\rnumbers",
+          "passed": "yes",
+          "averageScore": true,
+          "durationMs": 1e305,
+          "trials": [
+            { "trialIndex": 2.0, "score": 1e305, "passed": false, "error": { "code": 1 },
+              "scores": [{ "name": "big", "score": "12.34" }, "skip-me"] },
+            { "trialIndex": "3", "score": -0.00005, "passed": false, "error": "line one\r\nline two" }
+          ]
+        },
+        { "name": "no trials", "passed": 1, "averageScore": 0.25, "durationMs": 9007199254740993, "trials": {} },
+        "not-a-case"
+      ]
+    }
+  ],
+  "findings": [
+    "not-a-finding",
+    { "ruleId": "R1", "severity": "error", "message": "first\r\nsecond", "caseName": 7, "evidence": "x\ry" },
+    { "ruleId": 5, "severity": "warning", "message": null }
+  ]
+}

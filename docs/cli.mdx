@@ -13,7 +13,7 @@ evalvcr run [paths...] [options]
 
 | Option | Default | Description |
 | :--- | :--- | :--- |
-| `--format <pretty\|json\|sarif\|markdown>` | `pretty` | Report output format |
+| `--format <pretty\|json\|sarif\|markdown\|junit>` | `pretty` | Report output format |
 | `--json` | `false` | Alias for `--format json` |
 | `--mode <record\|replay\|auto\|strict>` | `replay` | VCR cassette mode |
 | `--threshold <num>` | `0.7` | Minimum average score (`0..1`) |
@@ -96,10 +96,24 @@ evalvcr scrub <path...> --check [--format pretty|json] [--json]
 
 ## `evalvcr export`
 
-Convert a saved `evalvcr.report.v1` JSON file into SARIF 2.1.0, Markdown, or JSON.
+Convert a saved `evalvcr.report.v1` JSON file into SARIF 2.1.0, Markdown, JSON, or JUnit XML.
 
 ```bash
-evalvcr export <report.json> --format <sarif|markdown|json> [--json] [--output <file>]
+evalvcr export <report.json> --format <sarif|markdown|json|junit> [--json] [--output <file>]
+```
+
+### JUnit XML
+
+`--format junit` (on `run` and `export`) writes a `<testsuites>` document that CI test reporters understand (GitHub test summaries, GitLab, Jenkins, Azure DevOps). TypeScript and Python emit identical bytes.
+
+- Each suite is a `<testsuite>` (`file` attribute = eval file) and each case a `<testcase>`. A failed case carries a `<failure type="evalvcr.case">` with the trial error or the score and threshold, plus per-trial scorer scores.
+- Findings go in an extra `evalvcr.findings` suite, one `<testcase>` per finding. `error` and `warning` findings are `<failure>` elements; `info` findings pass and keep their text in `<system-out>`.
+- Times are in seconds with three decimals. The exit code is unchanged (`0`/`1`/`2`), so `--fail-on` still decides whether the job fails.
+- Because `warning` findings are `<failure>` elements, a CI JUnit parser can mark the job red even when the CLI exits `0` (for example with the default `--fail-on error`).
+- Malformed numbers or fields are written as `0` or left empty instead of failing the export; times are never negative.
+
+```bash
+evalvcr run evals --format junit --output evalvcr-junit.xml
 ```
 
 ## Global Flags

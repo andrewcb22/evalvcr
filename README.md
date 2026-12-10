@@ -192,7 +192,7 @@ Cassettes recorded in TypeScript replay strictly in Python and vice versa with i
 
 ```text
 evalvcr run [paths...] [options]
-  --format <pretty|json|sarif|markdown>   Output format (default: pretty)
+  --format <pretty|json|sarif|markdown|junit>   Output format (default: pretty)
   --json                                  Alias for --format json
   --mode <record|replay|auto|strict>      VCR mode (default: replay)
   --threshold <0..1>                      Pass threshold override (default: 0.7)
@@ -211,7 +211,7 @@ evalvcr serve [--host 127.0.0.1] [--port 4310] [--dir .evalvcr] [--cassette-dir 
 evalvcr inspect <file.json> [--format pretty|json] [--json] [--output <file>]
 evalvcr scrub <path...> [--write]
 evalvcr scrub <path...> --check [--format pretty|json] [--json]
-evalvcr export <report.json> --format <sarif|markdown|json> [--json] [--output <file>]
+evalvcr export <report.json> --format <sarif|markdown|json|junit> [--json] [--output <file>]
 evalvcr --version
 ```
 
