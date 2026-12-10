@@ -37,6 +37,18 @@ function loadFixture(): { report: ReportV1; expected: string } {
   return { report, expected };
 }
 
+// Extreme numbers, wrong field types and CRLF text; shared with the Python suite.
+function loadEdgeFixture(): { report: ReportV1; expected: string } {
+  const report = JSON.parse(
+    readFileSync(join(fixtureDir, "edge-report.json"), "utf8")
+  ) as ReportV1;
+  const expected = readFileSync(join(fixtureDir, "edge-expected.xml"), "utf8").replace(
+    /\r\n/g,
+    "\n"
+  );
+  return { report, expected };
+}
+
 afterEach(() => {
   while (tempDirs.length > 0) {
     rmSync(tempDirs.pop()!, { recursive: true, force: true });
@@ -95,6 +107,13 @@ describe("junit reporter", () => {
     expect(xml).not.toContain("Average score 0.8000");
   });
 
+  it("handles extreme numbers, wrong field types and CRLF like the Python reporter", () => {
+    const { report, expected } = loadEdgeFixture();
+    const xml = toJunit(report);
+    expect(xml).toBe(expected);
+    expect(xml).not.toMatch(/Infinity|NaN|e\+|\r/);
+  });
+
   it("emits an empty, valid document for a report without suites or findings", () => {
     const { report } = loadFixture();
     const empty = { ...report, suites: [], findings: [], durationMs: 0 };
@@ -121,6 +140,21 @@ describe("junit cli", { timeout: 60_000 }, () => {
     ]);
     expect(res.status).toBe(0);
     expect(readFileSync(out, "utf8")).toBe(loadFixture().expected);
+  });
+
+  it("exports the edge fixture byte for byte without crashing", () => {
+    const dir = makeTempDir();
+    const out = join(dir, "edge.xml");
+    const res = runCliProc([
+      "export",
+      join(fixtureDir, "edge-report.json"),
+      "--format",
+      "junit",
+      "--output",
+      out,
+    ]);
+    expect(res.status).toBe(0);
+    expect(readFileSync(out)).toEqual(Buffer.from(loadEdgeFixture().expected, "utf8"));
   });
 
   it("runs evals with --format junit and keeps exit codes 0 and 1", () => {

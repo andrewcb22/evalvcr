@@ -393,16 +393,49 @@ def to_json_pretty(data: dict[str, Any]) -> str:
 # Output is byte-identical to packages/core/src/reporters/junit.ts:toJunit.
 # Numbers are rounded half-up on integers (never format()/round()) so both
 # runtimes agree on ties.
+#
+# The report is read defensively: a field with the wrong type is treated as
+# missing, the same way in both runtimes, so a hand-edited or partial
+# ReportV1 never crashes `export` or makes the two outputs diverge.
 
 _JUNIT_FINDINGS_SUITE = "evalvcr.findings"
+# Scaled integers are clamped to JavaScript's Number.MAX_SAFE_INTEGER, as the
+# TS reporter does, so huge finite values cannot overflow or diverge.
+_JUNIT_MAX_SCALED = 2**53 - 1
 # Characters XML 1.0 does not allow, even escaped.
-_INVALID_XML_CHARS = re.compile(
-    "[^\t\n\r -퟿-�\U00010000-\U0010ffff]"
-)
+_INVALID_XML_CHARS = re.compile(r"[^\t\n\r\u0020-\uD7FF\uE000-\uFFFD\U00010000-\U0010FFFF]")
+
+
+def _junit_objects(value: Any) -> list[dict[str, Any]]:
+    return [v for v in value if isinstance(v, dict)] if isinstance(value, list) else []
+
+
+def _junit_text(value: Any) -> str:
+    return value if isinstance(value, str) else ""
+
+
+def _junit_number(value: Any) -> float:
+    # Only real JSON numbers count; bools and numeric strings are missing.
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        return 0.0
+    try:
+        number = float(value)
+    except OverflowError:
+        return 0.0
+    return number if math.isfinite(number) else 0.0
+
+
+def _junit_int(value: Any) -> str:
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        return "0"
+    if isinstance(value, float) and not (math.isfinite(value) and value.is_integer()):
+        return "0"
+    number = int(value)
+    return str(number) if abs(number) <= _JUNIT_MAX_SCALED else "0"
 
 
 def _xml_escape(value: Any) -> str:
-    text = "" if value is None else str(value)
+    text = re.sub(r"\r\n?", "\n", _junit_text(value))
     text = _INVALID_XML_CHARS.sub("", text)
     return (
         text.replace("&", "&amp;")
@@ -413,28 +446,32 @@ def _xml_escape(value: Any) -> str:
     )
 
 
-def _junit_number(value: Any) -> float:
-    try:
-        number = float(value)
-    except (TypeError, ValueError):
-        return 0.0
-    return number if math.isfinite(number) else 0.0
+def _xml_attr(value: Any) -> str:
+    # Attribute values are kept on one line.
+    return _xml_escape(value).replace("\n", " ")
+
+
+def _junit_round_half_up(value: float) -> int:
+    if value >= _JUNIT_MAX_SCALED:
+        return _JUNIT_MAX_SCALED
+    # Trim to 15 significant digits first, as the TS reporter does with
+    # toPrecision(15), so 0.00015 * 1e4 = 1.4999999999999998 still ties up.
+    return min(math.floor(float(f"{value:.15g}") + 0.5), _JUNIT_MAX_SCALED)
 
 
 def _junit_fixed(value: Any, digits: int, shift: int = 0) -> str:
     # `shift` moves the decimal point left after rounding, so milliseconds
     # are rounded as integers before they become seconds.
     safe = _junit_number(value)
-    # Trim to 15 significant digits first, as the TS reporter does with
-    # toPrecision(15), so 0.00015 * 1e4 = 1.4999999999999998 still ties up.
-    scaled = math.floor(float(f"{abs(safe) * 10 ** (digits - shift):.15g}") + 0.5)
+    scaled = _junit_round_half_up(abs(safe) * 10.0 ** (digits - shift))
     whole, frac = divmod(scaled, 10**digits)
     sign = "-" if safe < 0 and scaled != 0 else ""
     return f"{sign}{whole}.{str(frac).zfill(digits)}"
 
 
 def _junit_seconds(ms: Any) -> str:
-    return _junit_fixed(ms, 3, shift=3)
+    # JUnit times cannot be negative.
+    return _junit_fixed(max(_junit_number(ms), 0.0), 3, shift=3)
 
 
 def _junit_failing_finding(finding: dict[str, Any]) -> bool:
@@ -442,12 +479,12 @@ def _junit_failing_finding(finding: dict[str, Any]) -> bool:
 
 
 def _junit_case_failure(case: dict[str, Any], threshold: Any) -> str:
-    trials = case.get("trials") or []
-    trial_error = next((t.get("error") for t in trials if t.get("error")), None)
+    trials = _junit_objects(case.get("trials"))
+    trial_error = next((e for e in (_junit_text(t.get("error")) for t in trials) if e), "")
     failed_trials = [t for t in trials if t.get("passed") is False]
-    average = case.get("averageScore", 0)
+    average = case.get("averageScore")
     if trial_error:
-        message = "Trial error: " + re.sub(r"\r?\n", " ", str(trial_error))
+        message = f"Trial error: {trial_error}"
     elif _junit_number(average) < _junit_number(threshold) or not failed_trials:
         message = (
             f"Average score {_junit_fixed(average, 4)} "
@@ -456,30 +493,31 @@ def _junit_case_failure(case: dict[str, Any], threshold: Any) -> str:
     else:
         # The average can clear the threshold while a single trial fails.
         listed = ", ".join(
-            f"trial {t.get('trialIndex', 0)} score={_junit_fixed(t.get('score', 0), 4)}"
+            f"trial {_junit_int(t.get('trialIndex'))} score={_junit_fixed(t.get('score'), 4)}"
             for t in failed_trials
         )
         message = f"Failed trials below threshold {_junit_fixed(threshold, 4)}: {listed}"
     details: list[str] = []
     for trial in trials:
         scores = ", ".join(
-            f"{s.get('name', '')}={_junit_fixed(s.get('score', 0), 4)}"
-            for s in trial.get("scores") or []
+            f"{_junit_text(s.get('name'))}={_junit_fixed(s.get('score'), 4)}"
+            for s in _junit_objects(trial.get("scores"))
         )
         details.append(
-            f"trial {trial.get('trialIndex', 0)}: score={_junit_fixed(trial.get('score', 0), 4)}"
-            + (f" ({scores})" if scores else "")
+            f"trial {_junit_int(trial.get('trialIndex'))}: "
+            f"score={_junit_fixed(trial.get('score'), 4)}" + (f" ({scores})" if scores else "")
         )
-        if trial.get("error"):
-            details.append(f"  error: {trial['error']}")
+        error = _junit_text(trial.get("error"))
+        if error:
+            details.append(f"  error: {error}")
     return (
-        f'      <failure type="evalvcr.case" message="{_xml_escape(message)}">'
+        f'      <failure type="evalvcr.case" message="{_xml_attr(message)}">'
         f"{_xml_escape(chr(10).join(details))}</failure>\n"
     )
 
 
 def _junit_finding_body(finding: dict[str, Any]) -> str:
-    lines = [str(finding.get("message", ""))]
+    lines = [_junit_text(finding.get("message"))]
     for key, label in (
         ("file", "file"),
         ("suite", "suite"),
@@ -487,48 +525,50 @@ def _junit_finding_body(finding: dict[str, Any]) -> str:
         ("evidence", "evidence"),
         ("remediation", "remediation"),
     ):
-        if finding.get(key):
-            lines.append(f"{label}: {finding[key]}")
+        value = _junit_text(finding.get(key))
+        if value:
+            lines.append(f"{label}: {value}")
     return "\n".join(lines)
 
 
 def to_junit(report: dict[str, Any]) -> str:
     """Render a Report v1 as JUnit XML (stdlib only)."""
-    suites = report.get("suites") or []
-    findings = report.get("findings") or []
+    root = report if isinstance(report, dict) else {}
+    suites = _junit_objects(root.get("suites"))
+    findings = _junit_objects(root.get("findings"))
     failing_findings = sum(1 for f in findings if _junit_failing_finding(f))
-    case_count = sum(len(s.get("cases") or []) for s in suites)
+    case_count = sum(len(_junit_objects(s.get("cases"))) for s in suites)
     case_failures = sum(
-        1 for s in suites for c in s.get("cases") or [] if not c.get("passed")
+        1 for s in suites for c in _junit_objects(s.get("cases")) if c.get("passed") is not True
     )
 
     out = ['<?xml version="1.0" encoding="UTF-8"?>\n']
     out.append(
         f'<testsuites name="evalvcr" tests="{case_count + len(findings)}" '
         f'failures="{case_failures + failing_findings}" errors="0" '
-        f'time="{_junit_seconds(report.get("durationMs", 0))}">\n'
+        f'time="{_junit_seconds(root.get("durationMs"))}">\n'
     )
 
     for suite in suites:
-        cases = suite.get("cases") or []
-        failed = sum(1 for c in cases if not c.get("passed"))
-        suite_name = _xml_escape(suite.get("name", ""))
+        cases = _junit_objects(suite.get("cases"))
+        failed = sum(1 for c in cases if c.get("passed") is not True)
+        suite_name = _xml_attr(suite.get("name"))
         out.append(
             f'  <testsuite name="{suite_name}" tests="{len(cases)}" failures="{failed}" '
-            f'errors="0" skipped="0" time="{_junit_seconds(suite.get("durationMs", 0))}" '
-            f'file="{_xml_escape(suite.get("file", ""))}">\n'
+            f'errors="0" skipped="0" time="{_junit_seconds(suite.get("durationMs"))}" '
+            f'file="{_xml_attr(suite.get("file"))}">\n'
         )
         for case in cases:
             opening = (
-                f'    <testcase name="{_xml_escape(case.get("name", ""))}" '
-                f'classname="{suite_name}" time="{_junit_seconds(case.get("durationMs", 0))}"'
+                f'    <testcase name="{_xml_attr(case.get("name"))}" '
+                f'classname="{suite_name}" time="{_junit_seconds(case.get("durationMs"))}"'
             )
-            if case.get("passed"):
+            if case.get("passed") is True:
                 out.append(f"{opening}/>\n")
             else:
                 out.append(
                     f"{opening}>\n"
-                    f"{_junit_case_failure(case, suite.get('threshold', 0))}"
+                    f"{_junit_case_failure(case, suite.get('threshold'))}"
                     "    </testcase>\n"
                 )
         out.append("  </testsuite>\n")
@@ -539,18 +579,19 @@ def to_junit(report: dict[str, Any]) -> str:
             f'failures="{failing_findings}" errors="0" skipped="0" time="0.000">\n'
         )
         for finding in findings:
-            rule_id = str(finding.get("ruleId", ""))
-            name = f"{rule_id} ({finding['caseName']})" if finding.get("caseName") else rule_id
+            rule_id = _junit_text(finding.get("ruleId"))
+            case_name = _junit_text(finding.get("caseName"))
+            name = f"{rule_id} ({case_name})" if case_name else rule_id
             opening = (
-                f'    <testcase name="{_xml_escape(name)}" '
+                f'    <testcase name="{_xml_attr(name)}" '
                 f'classname="{_JUNIT_FINDINGS_SUITE}" time="0.000"'
             )
             body = _xml_escape(_junit_finding_body(finding))
             if _junit_failing_finding(finding):
                 out.append(
                     f"{opening}>\n"
-                    f'      <failure type="{_xml_escape(finding.get("severity", ""))}" '
-                    f'message="{_xml_escape(finding.get("message", ""))}">{body}</failure>\n'
+                    f'      <failure type="{_xml_attr(finding.get("severity"))}" '
+                    f'message="{_xml_attr(finding.get("message"))}">{body}</failure>\n'
                     "    </testcase>\n"
                 )
             else:

@@ -45,6 +45,15 @@ def _load_fixture() -> tuple[dict, str]:
     return report, expected
 
 
+def _load_edge_fixture() -> tuple[dict, str]:
+    # Extreme numbers, wrong field types and CRLF text; shared with junit.test.ts.
+    report = json.loads((FIXTURE_DIR / "edge-report.json").read_text(encoding="utf-8"))
+    expected = (
+        (FIXTURE_DIR / "edge-expected.xml").read_text(encoding="utf-8").replace("\r\n", "\n")
+    )
+    return report, expected
+
+
 class TestJunitReporter(unittest.TestCase):
     def test_matches_shared_fixture_byte_for_byte(self) -> None:
         report, expected = _load_fixture()
@@ -102,6 +111,26 @@ class TestJunitReporter(unittest.TestCase):
         )
         self.assertNotIn("Average score 0.8000", xml)
 
+    def test_edge_fixture_matches_ts_and_stays_well_formed(self) -> None:
+        report, expected = _load_edge_fixture()
+        xml = to_junit(report)
+        self.assertEqual(xml, expected)
+        ET.fromstring(xml.encode("utf-8"))
+        for token in ("inf", "nan", "e+", "\r"):
+            self.assertNotIn(token, xml)
+
+    def test_numbers_must_be_json_numbers(self) -> None:
+        report, _ = _load_fixture()
+        report.update(findings=[], durationMs=True)
+        report["suites"] = [
+            {"name": "s", "threshold": 0.5, "durationMs": "12.34", "cases": [
+                {"name": "c", "passed": False, "averageScore": True, "durationMs": 1, "trials": []}
+            ]}
+        ]
+        xml = to_junit(report)
+        self.assertIn('time="0.000"', xml)
+        self.assertIn("Average score 0.0000 is below threshold 0.5000", xml)
+
     def test_empty_report(self) -> None:
         report, _ = _load_fixture()
         report.update(suites=[], findings=[], durationMs=0)
@@ -122,7 +151,18 @@ class TestJunitCLI(unittest.TestCase):
                 "export", str(FIXTURE_DIR / "report.json"), "--format", "junit", "--output", str(out)
             )
             self.assertEqual(proc.returncode, 0, msg=proc.stderr)
-            self.assertEqual(out.read_text(encoding="utf-8"), expected)
+            self.assertEqual(out.read_bytes(), expected.encode("utf-8"))
+
+    def test_export_edge_fixture_byte_for_byte(self) -> None:
+        _, expected = _load_edge_fixture()
+        with tempfile.TemporaryDirectory() as tmp:
+            out = Path(tmp) / "edge.xml"
+            proc = _run_cli(
+                "export", str(FIXTURE_DIR / "edge-report.json"), "--format", "junit",
+                "--output", str(out),
+            )
+            self.assertEqual(proc.returncode, 0, msg=proc.stderr)
+            self.assertEqual(out.read_bytes(), expected.encode("utf-8"))
 
     def test_run_junit_keeps_exit_codes(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:

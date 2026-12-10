@@ -105,6 +105,8 @@ evalvcr export <report.json> --format <sarif|markdown|json|junit> [--json] [--ou
 - Each suite is a `<testsuite>` (`file` attribute = eval file) and each case a `<testcase>`. A failed case carries a `<failure type="evalvcr.case">` with the trial error or the score and threshold, plus per-trial scorer scores.
 - Findings go in an extra `evalvcr.findings` suite, one `<testcase>` per finding. `error` and `warning` findings are `<failure>` elements; `info` findings pass and keep their text in `<system-out>`.
 - Times are in seconds with three decimals. The exit code is unchanged (`0`/`1`/`2`), so `--fail-on` still decides whether the job fails.
+- Because `warning` findings are `<failure>` elements, a CI JUnit parser can mark the job red even when the CLI exits `0` (for example with the default `--fail-on error`).
+- Malformed numbers or fields are written as `0` or left empty instead of failing the export; times are never negative.
 
 ```bash
 evalvcr run evals --format junit --output evalvcr-junit.xml

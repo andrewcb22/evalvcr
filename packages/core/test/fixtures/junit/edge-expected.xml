@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuites name="evalvcr" tests="4" failures="4" errors="0" time="9007199254740.991">
+  <testsuite name="no cases" tests="0" failures="0" errors="0" skipped="0" time="0.000" file="a.eval.ts">
+  </testsuite>
+  <testsuite name="bad cases" tests="0" failures="0" errors="0" skipped="0" time="0.001" file="b.eval.ts">
+  </testsuite>
+  <testsuite name="odd suite" tests="2" failures="2" errors="0" skipped="0" time="9007199254740.991" file="c.eval.ts">
+    <testcase name="huge numbers" classname="odd suite" time="9007199254740.991">
+      <failure type="evalvcr.case" message="Trial error: line one line two">trial 2: score=900719925474.0991 (big=0.0000)
+trial 0: score=-0.0001
+  error: line one
+line two</failure>
+    </testcase>
+    <testcase name="no trials" classname="odd suite" time="9007199254740.991">
+      <failure type="evalvcr.case" message="Average score 0.2500 is below threshold 0.0000"></failure>
+    </testcase>
+  </testsuite>
+  <testsuite name="evalvcr.findings" tests="2" failures="2" errors="0" skipped="0" time="0.000">
+    <testcase name="R1" classname="evalvcr.findings" time="0.000">
+      <failure type="error" message="first second">first
+second
+evidence: x
+y</failure>
+    </testcase>
+    <testcase name="" classname="evalvcr.findings" time="0.000">
+      <failure type="warning" message=""></failure>
+    </testcase>
+  </testsuite>
+</testsuites>
