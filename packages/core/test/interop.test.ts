@@ -566,4 +566,144 @@ define_eval(
       })
     ).rejects.toBeInstanceOf(CassetteDriftError);
   });
+
+  it("matches TS and Python canonical JSON and SHA-256 fingerprints for integer-index and own __proto__ keys", () => {
+    const rawJson = '{"10":1,"2":2,"!":5,"__proto__":{"a":1},"b":2}';
+    const payload = JSON.parse(rawJson) as Record<string, unknown>;
+    const tsCanonical = canonicalJson(payload);
+    expect(tsCanonical).toBe('{"!":5,"10":1,"2":2,"__proto__":{"a":1},"b":2}');
+
+    const req = {
+      method: "POST" as const,
+      target: "https://example.test/v1/parity",
+      body: payload,
+    };
+    const tsFingerprint = computeFingerprint("http.fetch", "parity", req);
+
+    const pyCheck = runPython([
+      "-c",
+      `import json
+from evalvcr.cassette import canonical_json, compute_fingerprint
+payload = json.loads(${JSON.stringify(rawJson)})
+req = {"method": "POST", "target": "https://example.test/v1/parity", "body": payload}
+print(json.dumps({
+    "canonical": canonical_json(payload),
+    "fingerprint": compute_fingerprint("http.fetch", "parity", req),
+}))`,
+    ]);
+    expect(pyCheck.status, pyCheck.stderr).toBe(0);
+    const pyOut = JSON.parse(pyCheck.stdout) as { canonical: string; fingerprint: string };
+    expect(pyOut.canonical).toBe(tsCanonical);
+    expect(pyOut.fingerprint).toBe(tsFingerprint);
+  });
+
+  it("migrates pre-fix cassettes via scrub --check -> --write -> --check and strictly replays in TS and Python", async () => {
+    const dir = makeTempDir();
+    const cassetteDir = join(dir, "cassettes");
+    const cassettePath = join(cassetteDir, "migration-case.evalvcr.json");
+    const cliPath = resolve(repoRoot, "packages/core/dist/cli.js");
+    const syntheticLongKey = ["AIza", "x".repeat(45)].join("");
+    const rawTarget = "https://[REDACTED:PII]:secretpass@example.test/v1/query";
+    const rawBodyJson = `{"2":2,"10":1,"__proto__":{"a":1},"note":"${syntheticLongKey}"}`;
+    const rawBody = JSON.parse(rawBodyJson) as Record<string, unknown>;
+
+    const preFixCassette = {
+      schemaVersion: "evalvcr.cassette.v1",
+      id: "00000000-0000-4000-8000-000000000001",
+      name: "migration-case",
+      createdAt: "2026-12-08T00:00:00.000Z",
+      updatedAt: "2026-12-08T00:00:00.000Z",
+      runtime: { language: "typescript", sdkVersion: "0.2.0" },
+      scrubbing: { enabled: true, redactedCount: 0, rulesApplied: [] },
+      interactions: [
+        {
+          seq: 0,
+          kind: "http.fetch",
+          provider: "example.test",
+          fingerprint: "0".repeat(64),
+          timestamp: "2026-12-08T00:00:00.000Z",
+          durationMs: 1,
+          request: {
+            method: "POST",
+            target: rawTarget,
+            body: rawBody,
+          },
+          response: {
+            status: 200,
+            body: { ok: true },
+          },
+        },
+      ],
+    };
+    const fsModule = await import("node:fs");
+    fsModule.mkdirSync(cassetteDir, { recursive: true });
+    writeFileSync(cassettePath, JSON.stringify(preFixCassette, null, 2), "utf8");
+
+    const preCheck = spawnSync(process.execPath, [cliPath, "scrub", cassetteDir, "--check", "--json"], {
+      cwd: repoRoot,
+      encoding: "utf8",
+    });
+    expect(preCheck.status, preCheck.stderr).toBe(1);
+    expect((JSON.parse(preCheck.stdout) as { changed: string[] }).changed).toHaveLength(1);
+
+    const migrateWrite = spawnSync(process.execPath, [cliPath, "scrub", cassetteDir, "--write", "--json"], {
+      cwd: repoRoot,
+      encoding: "utf8",
+    });
+    expect(migrateWrite.status, migrateWrite.stderr).toBe(0);
+    const writeSummary = JSON.parse(migrateWrite.stdout) as {
+      files: Array<{ file: string; changed: boolean; redactedCount: number }>;
+    };
+    expect(writeSummary.files).toHaveLength(1);
+    expect(writeSummary.files[0]?.changed).toBe(true);
+
+    const migratedRaw = readFileSync(cassettePath, "utf8");
+    expect(migratedRaw).not.toContain("secretpass");
+    expect(migratedRaw).not.toContain(syntheticLongKey);
+    expect(validateCassetteV1(JSON.parse(migratedRaw)).valid).toBe(true);
+
+    const postCheckTs = spawnSync(process.execPath, [cliPath, "scrub", cassetteDir, "--check", "--json"], {
+      cwd: repoRoot,
+      encoding: "utf8",
+    });
+    expect(postCheckTs.status, postCheckTs.stderr).toBe(0);
+    expect((JSON.parse(postCheckTs.stdout) as { changed: string[] }).changed).toEqual([]);
+
+    const postCheckPy = runPython(["-m", "evalvcr", "scrub", cassetteDir, "--check", "--json"]);
+    expect(postCheckPy.status, postCheckPy.stderr).toBe(0);
+    expect((JSON.parse(postCheckPy.stdout) as { changed: string[] }).changed).toEqual([]);
+
+    await withVCR({ name: "migration-case", cassettePath, mode: "strict" }, async (vcr) => {
+      const replayed = await vcr.interact({
+        kind: "http.fetch",
+        provider: "example.test",
+        request: {
+          method: "POST",
+          target: rawTarget,
+          body: JSON.parse(rawBodyJson) as Record<string, unknown>,
+        },
+        execute: () => {
+          throw new Error("live call must not run in strict replay");
+        },
+      });
+      expect(replayed.response.body).toEqual({ ok: true });
+    });
+
+    const pyReplay = runPython([
+      "-c",
+      `import json
+from evalvcr.cassette import VCREngine
+vcr = VCREngine(name="migration-case", cassette_path=${JSON.stringify(cassettePath)}, mode="strict")
+res = vcr.interact(
+    kind="http.fetch",
+    provider="example.test",
+    request={"method": "POST", "target": ${JSON.stringify(rawTarget)}, "body": json.loads(${JSON.stringify(rawBodyJson)})},
+    execute=lambda: (_ for _ in ()).throw(AssertionError("live call must not run")),
+)
+assert res["response"]["body"] == {"ok": True}, res
+print("PY_MIGRATION_REPLAY_OK")`,
+    ]);
+    expect(pyReplay.status, pyReplay.stderr).toBe(0);
+    expect(pyReplay.stdout).toContain("PY_MIGRATION_REPLAY_OK");
+  });
 });

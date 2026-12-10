@@ -7,7 +7,7 @@ import json
 from typing import Any
 
 from evalvcr.cassette import build_fingerprint_envelope, diff_values
-from evalvcr.scrub import scrub_value
+from evalvcr.scrub import scrub_text, scrub_value
 
 
 def _build_comparable_response(response: dict[str, Any]) -> dict[str, Any]:
@@ -66,8 +66,8 @@ def _compare_pair(
         "actualFingerprint": actual["fingerprint"],
         "expectedKind": expected["kind"],
         "actualKind": actual["kind"],
-        "expectedTarget": expected["request"]["target"],
-        "actualTarget": actual["request"]["target"],
+        "expectedTarget": expected_env["target"],
+        "actualTarget": actual_env["target"],
         "diffs": combined_diffs,
     }
 
@@ -95,18 +95,19 @@ def diff_cassettes(
 
         if exp is not None and act is None:
             missing_count += 1
+            expected_env = build_fingerprint_envelope(
+                exp["kind"], exp["provider"], exp["request"]
+            )
             entry: dict[str, Any] = {
                 "seq": idx,
                 "status": "missing",
                 "expectedFingerprint": exp["fingerprint"],
                 "expectedKind": exp["kind"],
-                "expectedTarget": exp["request"]["target"],
+                "expectedTarget": expected_env["target"],
                 "diffs": [
                     {
                         "path": f"interactions[{idx}]",
-                        "expected": build_fingerprint_envelope(
-                            exp["kind"], exp["provider"], exp["request"]
-                        ),
+                        "expected": expected_env,
                         "actual": None,
                     }
                 ],
@@ -117,19 +118,20 @@ def diff_cassettes(
 
         if exp is None and act is not None:
             extra_count += 1
+            actual_env = build_fingerprint_envelope(
+                act["kind"], act["provider"], act["request"]
+            )
             entry = {
                 "seq": idx,
                 "status": "extra",
                 "actualFingerprint": act["fingerprint"],
                 "actualKind": act["kind"],
-                "actualTarget": act["request"]["target"],
+                "actualTarget": actual_env["target"],
                 "diffs": [
                     {
                         "path": f"interactions[{idx}]",
                         "expected": None,
-                        "actual": build_fingerprint_envelope(
-                            act["kind"], act["provider"], act["request"]
-                        ),
+                        "actual": actual_env,
                     }
                 ],
             }
@@ -154,13 +156,13 @@ def diff_cassettes(
         "hasDrift": drifted_count > 0 or missing_count > 0 or extra_count > 0,
         "ignoreResponse": bool(ignore_response),
         "baseline": {
-            "name": baseline["name"],
+            "name": scrub_text(str(baseline["name"])),
             "language": base_runtime.get("language", ""),
             "sdkVersion": base_runtime.get("sdkVersion", ""),
             "interactions": len(base_interactions),
         },
         "actual": {
-            "name": actual["name"],
+            "name": scrub_text(str(actual["name"])),
             "language": act_runtime.get("language", ""),
             "sdkVersion": act_runtime.get("sdkVersion", ""),
             "interactions": len(act_interactions),

@@ -1,5 +1,6 @@
 // packages/core/test/reporters.test.ts
 import { describe, expect, it } from "vitest";
+import { join, resolve } from "node:path";
 import {
   formatPretty,
   toJson,
@@ -128,4 +129,35 @@ describe("reporters", () => {
       sarif.runs[0].results[1].partialFingerprints?.primaryLocationLineHash
     );
   });
+  it("normalizes safe paths and rejects unsafe SARIF locations", () => {
+    const fallback = "evalvcr.report.json";
+    const cases: Array<[string, string]> = [
+      ["./.evalvcr//a..b/./case.json", ".evalvcr/a..b/case.json"],
+      ["folder\\case.json", "folder/case.json"],
+      [join(process.cwd(), ".evalvcr", "case.json"), ".evalvcr/case.json"],
+      [resolve(process.cwd(), "..", "outside.json"), fallback],
+      ["foo/..", fallback], ["foo/../bar", fallback], ["../bar", fallback],
+      ["C:relative", fallback], ["Z:\\foreign\\file", fallback],
+      ["\\rooted\\file", fallback], ["\\\\server\\share", fallback],
+      ["https://example.com/file", fallback], ["file:relative", fallback],
+      ["././file:/etc/passwd", fallback], ["./C:relative", fallback],
+      ["safe/\u0000file", fallback], ["safe/\nfile", fallback], [".", fallback],
+    ];
+    for (const [file, expected] of cases) {
+      const finding = { ...sampleReport.findings[0]!, file };
+      const uri = toSarif({ ...sampleReport, findings: [finding] }).runs[0]!.results[0]!
+        .locations[0]!.physicalLocation.artifactLocation.uri;
+      expect(uri, file).toBe(expected);
+    }
+    const escalated = toSarif({
+      ...sampleReport,
+      findings: [
+        { ...sampleReport.findings[0]!, ruleId: "evalvcr/test-rule", severity: "info", remediation: "info fix" },
+        { ...sampleReport.findings[0]!, ruleId: "evalvcr/test-rule", severity: "error", remediation: "error fix" },
+      ],
+    });
+    expect(escalated.runs[0]!.tool.driver.rules[0]!.defaultConfiguration.level).toBe("error");
+    expect(escalated.runs[0]!.tool.driver.rules[0]!.help.text).toBe("error fix");
+  });
+
 });

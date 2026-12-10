@@ -252,12 +252,22 @@ def _redact_url_credentials(text: str) -> tuple[str, int, int]:
         if at_idx == -1:
             continue
         user_info = auth[:at_idx]
-        colon_idx = user_info.find(":")
+        colon_idx = -1
+        pos = 0
+        while pos < len(user_info):
+            marker = next((m for m in (REDACTED_SECRET, REDACTED_PII) if user_info.startswith(m, pos)), None)
+            if marker:
+                pos += len(marker)
+            elif user_info[pos] == ":":
+                colon_idx = pos
+                break
+            else:
+                pos += 1
         if colon_idx == -1 or colon_idx == len(user_info) - 1:
             continue
         pass_start = sep + 3 + colon_idx + 1
         pass_end = sep + 3 + at_idx
-        if text[pass_start:pass_end] == REDACTED_SECRET:
+        if text[pass_start:pass_end] in (REDACTED_SECRET, REDACTED_PII):
             continue
 
         parts.append(text[cursor:pass_start])
@@ -308,7 +318,7 @@ _TOKEN_PATTERNS: tuple[re.Pattern[str], ...] = (
     re.compile(r"(?<![A-Za-z0-9_])SG\.[A-Za-z0-9_-]{22,}\.[A-Za-z0-9_-]{22,}", re.ASCII),
     re.compile(r"(?<![A-Za-z0-9])(?:AKIA|ASIA)[0-9A-Z]{16}(?![A-Za-z0-9])", re.ASCII),
     re.compile(r"(?<![A-Za-z0-9_])(?:FwoGZXIvYXdz|IQoJb3JpZ2luX2Vj)[A-Za-z0-9+/=]{40,}", re.ASCII),
-    re.compile(r"(?<![A-Za-z0-9_])AIza[0-9A-Za-z_-]{35}", re.ASCII),
+    re.compile(r"(?<![A-Za-z0-9_])AIza[0-9A-Za-z_-]{35,}", re.ASCII),
     re.compile(r"(?<![A-Za-z0-9_])ya29\.[0-9A-Za-z._-]{16,}", re.ASCII),
     re.compile(r"(?<![A-Za-z0-9_])xox[baprs]-[0-9A-Za-z-]{10,}", re.ASCII),
     re.compile(
@@ -426,7 +436,7 @@ def _redact_emails(text: str) -> tuple[str, int]:
             local_start -= 1
         if local_start == at:
             continue
-        if local_start > 0 and _is_email_local_char(ord(text[local_start - 1])):
+        if local_start > cursor and _is_email_local_char(ord(text[local_start - 1])):
             continue
         local = text[local_start:at]
         if local.startswith(".") or local.endswith(".") or ".." in local:
@@ -482,7 +492,7 @@ def _record_rule(rules: list[str], rule_id: str) -> None:
         rules.append(rule_id)
 
 
-def scrub_text_detailed(text: str) -> ScrubTextDetailedResult:
+def _scrub_text_once(text: str) -> ScrubTextDetailedResult:
     current = text
     redacted_count = 0
     rules_applied: list[str] = []
@@ -565,6 +575,21 @@ def scrub_text_detailed(text: str) -> ScrubTextDetailedResult:
         redacted_count=redacted_count,
         rules_applied=rules_applied,
     )
+
+
+def scrub_text_detailed(text: str) -> ScrubTextDetailedResult:
+    current = text
+    count = 0
+    rules: list[str] = []
+    for _ in range(4):
+        result = _scrub_text_once(current)
+        count += result.redacted_count
+        for rule in result.rules_applied:
+            _record_rule(rules, rule)
+        if result.text == current:
+            break
+        current = result.text
+    return ScrubTextDetailedResult(text=current, redacted_count=count, rules_applied=rules)
 
 
 def scrub_text(text: str) -> str:
@@ -865,9 +890,9 @@ def scrub_cassette(cassette: dict[str, Any]) -> dict[str, Any]:
         updated = copy.deepcopy(interaction)
         updated["request"] = req_res.value
         updated["response"] = resp_res.value
-        from evalvcr.cassette import compute_fingerprint
+        from evalvcr.cassette import fingerprint_from_scrubbed
 
-        fingerprint = compute_fingerprint(
+        fingerprint = fingerprint_from_scrubbed(
             str(interaction.get("kind") or ""),
             str(interaction.get("provider") or ""),
             req_res.value if isinstance(req_res.value, dict) else {},

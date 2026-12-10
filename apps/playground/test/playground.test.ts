@@ -34,6 +34,7 @@ import {
   parseArtifactJson,
   parseEvalVcrJson,
   validateCassetteV1,
+  validateDiffV1,
   validateDriftPair,
   validateReportV1,
 } from "../src/schema";
@@ -1069,5 +1070,93 @@ describe("timeline jump target resolution and filter reveal", () => {
         }
       )
     ).not.toThrow();
+  });
+});
+
+
+describe("canonical edge cases", () => {
+  it("sorts integer-like and prototype keys lexically and preserves JSON values", () => {
+    const obj = JSON.parse('{"2":2,"10":10,"__proto__":3,"a":1}');
+    expect(canonicalJson(obj)).toBe('{"10":10,"2":2,"__proto__":3,"a":1}');
+    expect(canonicalJson([undefined, NaN, -0, 1n, new Date(NaN)])).toBe('[null,null,0,"1",null]');
+  });
+  it("handles cycles while diffing divergent cyclic objects and omits undefined keys", () => {
+    const a: Record<string, unknown> = { value: 1, ignored: undefined }; a.self = a;
+    const b: Record<string, unknown> = { value: 2 }; b.self = b;
+    expect(canonicalJson(a)).toBe('{"self":"[CIRCULAR]","value":1}');
+    expect(diffValues(a, b)).toEqual([{ path: "value", expected: 1, actual: 2 }]);
+    const cyclicExtra: Record<string, unknown> = { value: 1 };
+    cyclicExtra.loop = cyclicExtra;
+    const diffs = diffValues({ value: 1 }, cyclicExtra);
+    expect(diffs).toEqual([{ path: "loop", expected: undefined, actual: "[CIRCULAR]" }]);
+    expect(() => JSON.stringify(diffs)).not.toThrow();
+
+    const aCycle: Record<string, unknown> = {};
+    aCycle.self = aCycle;
+    const bCycle: Record<string, unknown> = {};
+    const cCycle: Record<string, unknown> = {};
+    bCycle.self = cCycle;
+    cCycle.self = bCycle;
+    const nested = diffValues(aCycle, bCycle);
+    expect(nested).toEqual([{ path: "self", expected: "[CIRCULAR]", actual: { self: "[CIRCULAR]" } }]);
+    expect(() => JSON.stringify(nested)).not.toThrow();
+
+    let deep: unknown = 1;
+    for (let i = 0; i < 10_000; i += 1) deep = [deep];
+    const deepCassette = structuredClone(SAMPLE_CASSETTE_MCP_LLM) as unknown as Record<string, unknown>;
+    deepCassette.metadata = { deep };
+    expect(validateCassetteV1(deepCassette).valid).toBe(true);
+  });
+  it("rejects nested non-finite numbers across cassette, report, and diff validators", () => {
+    const cassette = structuredClone(SAMPLE_CASSETTE_MCP_LLM) as unknown as Record<string, unknown>;
+    cassette.extra = { value: Infinity, cycle: cassette };
+    expect(validateCassetteV1(cassette).valid).toBe(false);
+
+    const report = structuredClone(SAMPLE_REPORT_PASSING) as unknown as Record<string, unknown>;
+    report.extra = { score: Number.NaN };
+    expect(validateReportV1(report).valid).toBe(false);
+
+    const diff = {
+      schemaVersion: "evalvcr.diff.v1",
+      hasDrift: false,
+      ignoreResponse: false,
+      baseline: { name: "a", language: "typescript", sdkVersion: "0.2.0", interactions: 0 },
+      actual: { name: "b", language: "typescript", sdkVersion: "0.2.0", interactions: 0 },
+      summary: {
+        baselineInteractions: 0,
+        actualInteractions: 0,
+        matchedCount: 0,
+        driftedCount: 0,
+        missingCount: 0,
+        extraCount: 0,
+        totalDiffs: 0,
+      },
+      entries: [],
+      extra: { bad: -Infinity },
+    };
+    expect(validateDiffV1(diff).valid).toBe(false);
+  });
+  it("sanitizes unsafe SARIF artifact URIs in reportToSarif", () => {
+    const unsafe = [
+      "../escape.json",
+      "a/../b.json",
+      "C:relative",
+      "https://example.com/a.json",
+      "javascript:alert(1)",
+      "././file:/etc/passwd",
+      "\\\\server\\share\\file.json",
+      "/rooted/file.json",
+      "bad/\u0000file.json",
+      "bad/\nfile.json",
+    ];
+    const report = structuredClone(SAMPLE_REPORT_WITH_FINDINGS);
+    report.findings = [
+      { ...report.findings[0]!, file: "./evals//a..b/./case.json" },
+      ...unsafe.map((file) => ({ ...report.findings[0]!, file })),
+    ];
+    const sarif = reportToSarif(report);
+    const uris = sarif.runs[0]!.results.map((r) => r.locations[0]!.physicalLocation.artifactLocation.uri);
+    expect(uris[0]).toBe("evals/a..b/case.json");
+    expect(uris.slice(1).every((uri) => uri === "evalvcr.report.json")).toBe(true);
   });
 });

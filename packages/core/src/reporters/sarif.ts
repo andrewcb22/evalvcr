@@ -12,24 +12,29 @@ function severityRank(level: "error" | "warning" | "note"): number {
   return 1;
 }
 
-function normalizeSarifUri(rawFile?: string): string {
-  if (!rawFile || rawFile.trim().length === 0) {
-    return "evalvcr.report.json";
-  }
+export function normalizeSarifUri(rawFile?: unknown): string {
+  const fallback = "evalvcr.report.json";
+  if (typeof rawFile !== "string" || /[\x00-\x1f\x7f-\x9f]/.test(rawFile)) return fallback;
   const trimmed = rawFile.trim();
+  if (!trimmed || /^(?:\\\\|\/\/)/.test(trimmed)) return fallback;
+  if (process.platform === "win32" && /^[\\/]/.test(trimmed)) return fallback;
+  // Drive-relative paths are ambiguous even on Windows; foreign drives and
+  // Windows-rooted paths are not valid native absolute paths on POSIX runners.
+  const drive = /^[a-zA-Z]:/.test(trimmed);
+  if (drive && !/^[a-zA-Z]:[\\/]/.test(trimmed)) return fallback;
+  if (process.platform !== "win32" && (drive || trimmed.startsWith("\\"))) return fallback;
+  if (!drive && /^[a-zA-Z][a-zA-Z0-9+.-]*:/.test(trimmed)) return fallback;
+  if (trimmed.split(/[\\/]/).includes("..")) return fallback;
   let target = trimmed;
-  if (isAbsolute(trimmed)) {
-    const rel = relative(process.cwd(), trimmed);
-    if (!rel || rel.startsWith("..") || isAbsolute(rel)) {
-      return "evalvcr.report.json";
-    }
-    target = rel;
+  if (isAbsolute(target)) {
+    target = relative(process.cwd(), target);
+    if (!target || isAbsolute(target) || target.split(/[\\/]/).includes("..")) return fallback;
   }
   target = target.replace(/\\/g, "/");
-  if (/^[a-zA-Z]:\//.test(target) || target.startsWith("/") || target.startsWith("../") || target.includes("/../")) {
-    return "evalvcr.report.json";
-  }
-  return target.replace(/^\.\//, "") || "evalvcr.report.json";
+  if (/^[a-zA-Z]:/.test(target) || target.startsWith("/") || /^[a-zA-Z][a-zA-Z0-9+.-]*:/.test(target)) return fallback;
+  const normalized = target.split("/").filter((part) => part && part !== ".").join("/");
+  if (!normalized || /^[a-zA-Z]:/.test(normalized) || /^[a-zA-Z][a-zA-Z0-9+.-]*:/.test(normalized)) return fallback;
+  return normalized;
 }
 
 export interface SarifLog {

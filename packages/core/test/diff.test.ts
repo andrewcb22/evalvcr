@@ -375,3 +375,18 @@ describe("evalvcr diff CLI & TS/Python parity", () => {
     }
   }, 15_000);
 });
+
+
+it("scrubs metadata and targets for every diff status and format", () => {
+  const secret = "sk-" + "a".repeat(48);
+  const one = makeInteraction(0, {request: {target: `https://example.test/${secret}`}});
+  const two = makeInteraction(1, {request: {target: `https://example.test/${secret}?x=1`}});
+  const baseline = makeCassette(secret, [one, one, one]);
+  const actual = makeCassette(secret, [one, two, one, one]);
+  for (const pair of [[baseline, actual], [actual, baseline]] as const) {
+    const report = diffCassettes(...pair);
+    for (const format of ["json", "pretty", "markdown"] as const) {
+      expect(formatCassetteDiff(report, format)).not.toContain(secret);
+    }
+  }
+});

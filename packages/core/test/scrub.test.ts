@@ -13,6 +13,32 @@ import {
 import type { CassetteV1 } from "../src/types.js";
 
 describe("scrub", () => {
+  it("preserves redaction markers in URL credentials across repeated scrubs", () => {
+    for (const marker of [REDACTED_SECRET, REDACTED_PII]) {
+      const input = `https://${marker}:password@example.test/path`;
+      const expected = `https://${marker}:${REDACTED_SECRET}@example.test/path`;
+      expect(scrubText(input)).toBe(expected);
+      expect(scrubTextDetailed(expected)).toEqual({ text: expected, redactedCount: 0, rulesApplied: [] });
+      const already = `https://user:${marker}@example.test/path`;
+      expect(scrubText(already)).toBe(already);
+    }
+  });
+
+  it("redacts adjacent emails and full synthetic Google tokens", () => {
+    const token = ["AIza", "a".repeat(45)].join("");
+    const result = scrubTextDetailed(`a@example.com,b@example.org ${token}`);
+    expect(result.text).toBe(`${REDACTED_PII},${REDACTED_PII} ${REDACTED_SECRET}`);
+    expect(result.redactedCount).toBe(3);
+    expect(scrubText(result.text)).toBe(result.text);
+  });
+
+  it("redacts newly exposed secrets on subsequent passes", () => {
+    const input = `https://a@example.com:password@host.test/path`;
+    const result = scrubTextDetailed(input);
+    expect(result.text).not.toContain("password");
+    expect(scrubText(result.text)).toBe(result.text);
+  });
+
   it("redacts sensitive headers case-insensitively", () => {
     const out = scrubHeaders({
       Authorization: "Bearer super_secret_token_123456",

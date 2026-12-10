@@ -20,10 +20,14 @@ evalvcr run [paths...] [options]
 | `--fail-on <error\|warning\|off>` | `error` | Fail exit code on security/integrity findings |
 | `--cassette-dir <dir>` | `.evalvcr/cassettes` | Directory for `.evalvcr.json` cassettes |
 | `--storage-dir <dir>` | `.evalvcr` | Directory for local SQLite / JSON run history (or `EVALVCR_STORAGE_DIR`) |
-| `--filter <pattern>` | none | Run suites/cases whose name contains `pattern` (case-insensitive) |
+| `--filter <pattern>` | none | Filter suites or cases (case-insensitive); see matching rules below. |
 | `--no-persist` | `false` | Do not write the run to local storage |
 | `--watch` | `false` | Watch eval files and re-run with cache-busting |
 | `--output <file>` | stdout | Write formatted output to a file |
+
+- **TypeScript:** Matches substrings in suite or case names after trimming leading and trailing whitespace. A whitespace-only pattern runs without filtering.
+- **Python:** Keeps whitespace. Without glob metacharacters, the pattern matches a substring of the suite name, suite file path, or case name. With a glob, it must match the whole name or path. For example, use `*agent_eval*.py` to match a path such as `evals/agent_eval.py`; `agent_eval*.py` does not match that path.
+
 
 ## `evalvcr init`
 
@@ -39,7 +43,7 @@ evalvcr init [dir] [--ci] [--force] [--format pretty|json] [--json]
 | `--ci` | `false` | Also write a GitHub Actions workflow snippet |
 | `--force` | `false` | Overwrite files that already exist |
 | `--format <pretty\|json>` | `pretty` | Output format |
-| `--json` | `false` | Alias for `--format json`; prints `{ rootDir, created, updated, skipped, nextSteps }` |
+| `--json` | `false` | Alias for `--format json`; prints `{ rootDir, runtime, created, updated, skipped, nextSteps }`. The `runtime` value is `"typescript"` in the TypeScript CLI and `"python"` in the Python CLI. |
 
 ## `evalvcr diff`
 

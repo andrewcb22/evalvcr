@@ -49,3 +49,12 @@ pytest -p evalvcr.pytest_plugin examples/python-pytest/test_support_agent.py -v
 pnpm build
 node packages/core/dist/cli.js run examples/ollama-local-rest --mode strict --cassette-dir examples/ollama-local-rest/cassettes --no-persist
 ```
+
+## 4. OpenAI-compatible local server replay
+
+`examples/openai-compatible-local` records one `POST /chat/completions` tool-calling turn against a local OpenAI-compatible server (vLLM, llama.cpp, or LM Studio) and replays it with no server and no GPU:
+
+```bash
+pnpm build
+node packages/core/dist/cli.js run examples/openai-compatible-local --mode strict --cassette-dir examples/openai-compatible-local/cassettes --no-persist
+```

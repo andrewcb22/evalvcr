@@ -6,6 +6,7 @@ from __future__ import annotations
 import hashlib
 import json
 import math
+import ntpath
 import platform
 import re
 import uuid
@@ -203,6 +204,47 @@ def _primary_location_line_hash(
     return hashlib.sha256(payload).hexdigest()[:32]
 
 
+def _sarif_artifact_uri(raw: Any) -> str:
+    fallback = "evalvcr.report.json"
+    if not isinstance(raw, str):
+        return fallback
+    if any(ord(ch) < 32 or 127 <= ord(ch) <= 159 for ch in raw):
+        return fallback
+    text = raw.strip()
+    if not text or text.startswith(("\\\\", "//")):
+        return fallback
+    is_windows = platform.system() == "Windows"
+    if is_windows and text[:1] in ("/", "\\"):
+        return fallback
+    drive, tail = ntpath.splitdrive(text)
+    if drive:
+        if not tail.startswith(("/", "\\")) or not is_windows or not Path(text).is_absolute():
+            return fallback
+    else:
+        if not is_windows and text.startswith("\\"):
+            return fallback
+        if re.match(r"^[A-Za-z][A-Za-z0-9+.-]*:", text):
+            return fallback
+    normalized = text.replace("\\", "/")
+    if ".." in normalized.split("/"):
+        return fallback
+    path = Path(text)
+    if path.is_absolute():
+        try:
+            normalized = path.resolve().relative_to(Path.cwd().resolve()).as_posix()
+        except (ValueError, OSError, RuntimeError):
+            return fallback
+    if normalized.startswith("/") or re.match(r"^[A-Za-z][A-Za-z0-9+.-]*:", normalized):
+        return fallback
+    if ".." in normalized.split("/"):
+        return fallback
+    parts = [part for part in normalized.split("/") if part and part != "."]
+    result = "/".join(parts)
+    if not result or re.match(r"^[A-Za-z][A-Za-z0-9+.-]*:", result):
+        return fallback
+    return result
+
+
 def to_sarif(report: dict[str, Any]) -> dict[str, Any]:
     rules_by_id: dict[str, dict[str, Any]] = {}
     results: list[dict[str, Any]] = []
@@ -225,14 +267,13 @@ def to_sarif(report: dict[str, Any]) -> dict[str, Any]:
                 },
             }
 
-        raw_file = str(finding.get("file") or "evalvcr.report.json").strip()
-        try:
-            p = Path(raw_file)
-            if p.is_absolute():
-                raw_file = str(p.relative_to(Path.cwd()))
-        except ValueError:
-            pass
-        uri = raw_file.replace("\\", "/").removeprefix("./") or "evalvcr.report.json"
+        elif {"note": 0, "warning": 1, "error": 2}[level] > {"note": 0, "warning": 1, "error": 2}[rules_by_id[rule_id]["defaultConfiguration"]["level"]]:
+            rules_by_id[rule_id]["defaultConfiguration"]["level"] = level
+            rules_by_id[rule_id]["properties"]["security-severity"] = _sarif_security_severity(severity)
+            rules_by_id[rule_id]["help"]["text"] = str(finding.get("remediation", ""))
+
+        raw_file = finding.get("file")
+        uri = _sarif_artifact_uri(raw_file)
         raw_message = str(finding.get("message") or "Finding detected")
         msg_text = raw_message
         if finding.get("evidence"):

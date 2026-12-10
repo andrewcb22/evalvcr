@@ -3,7 +3,7 @@
 
 import { diffValues } from "./cassette.js";
 import { buildFingerprintEnvelope } from "./schemas.js";
-import { scrubValue } from "./scrub.js";
+import { scrubText, scrubValue } from "./scrub.js";
 import type {
   CassetteInteractionResponseV1,
   CassetteInteractionV1,
@@ -133,8 +133,8 @@ function comparePair(
     actualFingerprint: actual.fingerprint,
     expectedKind: expected.kind,
     actualKind: actual.kind,
-    expectedTarget: expected.request.target,
-    actualTarget: actual.request.target,
+    expectedTarget: expectedEnv.target as string,
+    actualTarget: actualEnv.target as string,
     diffs: combinedDiffs,
   };
 }
@@ -163,20 +163,17 @@ export function diffCassettes(
 
     if (exp && !act) {
       missingCount += 1;
+      const expectedEnv = buildFingerprintEnvelope(exp.kind, exp.provider, exp.request);
       const entry: CassetteDiffEntry = {
         seq: i,
         status: "missing",
         expectedFingerprint: exp.fingerprint,
         expectedKind: exp.kind,
-        expectedTarget: exp.request.target,
+        expectedTarget: expectedEnv.target as string,
         diffs: [
           {
             path: `interactions[${i}]`,
-            expected: buildFingerprintEnvelope(
-              exp.kind,
-              exp.provider,
-              exp.request
-            ),
+            expected: expectedEnv,
             actual: null,
           },
         ],
@@ -188,21 +185,18 @@ export function diffCassettes(
 
     if (!exp && act) {
       extraCount += 1;
+      const actualEnv = buildFingerprintEnvelope(act.kind, act.provider, act.request);
       const entry: CassetteDiffEntry = {
         seq: i,
         status: "extra",
         actualFingerprint: act.fingerprint,
         actualKind: act.kind,
-        actualTarget: act.request.target,
+        actualTarget: actualEnv.target as string,
         diffs: [
           {
             path: `interactions[${i}]`,
             expected: null,
-            actual: buildFingerprintEnvelope(
-              act.kind,
-              act.provider,
-              act.request
-            ),
+            actual: actualEnv,
           },
         ],
       };
@@ -228,13 +222,13 @@ export function diffCassettes(
     hasDrift: driftedCount > 0 || missingCount > 0 || extraCount > 0,
     ignoreResponse,
     baseline: {
-      name: baseline.name,
+      name: scrubText(baseline.name),
       language: baseline.runtime.language,
       sdkVersion: baseline.runtime.sdkVersion,
       interactions: baseline.interactions.length,
     },
     actual: {
-      name: actual.name,
+      name: scrubText(actual.name),
       language: actual.runtime.language,
       sdkVersion: actual.runtime.sdkVersion,
       interactions: actual.interactions.length,
