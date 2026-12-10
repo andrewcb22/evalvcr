@@ -2,6 +2,7 @@
 // language: TypeScript | runtime: Vitest | unit & cross-language tests for `wrapGoogleGenAI`
 
 import { spawnSync } from "node:child_process";
+import { findPython } from "./python-bin.js";
 import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
@@ -28,17 +29,6 @@ afterEach(() => {
     rmSync(dir, { recursive: true, force: true });
   }
 });
-
-function findPython(): string | null {
-  for (const bin of [process.env.PYTHON, "python3", "python"]) {
-    if (!bin) continue;
-    const probe = spawnSync(bin, ["--version"], { encoding: "utf8" });
-    if (probe.status === 0) {
-      return bin;
-    }
-  }
-  return null;
-}
 
 class FakeGenerateContentResponse {
   readonly candidates: Array<Record<string, unknown>>;

@@ -2,6 +2,7 @@
 // language: TypeScript | runtime: Node >= 20 (ESM) | Vitest suite for OpenAI & Anthropic streaming replay + benchmark
 
 import { spawnSync } from "node:child_process";
+import { findPython } from "./python-bin.js";
 import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
@@ -280,9 +281,7 @@ describe("OpenAI & Anthropic streaming VCR replay", () => {
   });
 
   it("replays a TypeScript-recorded OpenAI stream strictly in Python wrap_client", async () => {
-    const pyExe = ["python3", "python"].find(
-      (cmd) => spawnSync(cmd, ["--version"], { encoding: "utf8" }).status === 0
-    );
+    const pyExe = findPython();
     if (!pyExe) return;
 
     const dir = makeTempDir();

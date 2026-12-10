@@ -2,6 +2,7 @@
 // language: TypeScript | runtime: Vitest | unit, CLI E2E & cross-language parity tests for `evalvcr diff`
 
 import { spawnSync } from "node:child_process";
+import { findPython } from "./python-bin.js";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
@@ -95,17 +96,6 @@ function makeCassette(
     },
     interactions,
   };
-}
-
-function findPython(): string | null {
-  for (const bin of [process.env.PYTHON, "python3", "python"]) {
-    if (!bin) continue;
-    const probe = spawnSync(bin, ["--version"], { encoding: "utf8" });
-    if (probe.status === 0) {
-      return bin;
-    }
-  }
-  return null;
 }
 
 describe("evalvcr diff engine", () => {

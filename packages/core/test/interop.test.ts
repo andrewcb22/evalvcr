@@ -2,6 +2,7 @@
 // language: TypeScript | runtime: Node >= 20 (ESM) | bidirectional TS <-> Python Cassette v1 & Report v1 strict interop tests
 
 import { spawnSync } from "node:child_process";
+import { findPython } from "./python-bin.js";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
@@ -19,7 +20,7 @@ import {
 const here = dirname(fileURLToPath(import.meta.url));
 const repoRoot = resolve(here, "../../..");
 const pythonSrcDir = resolve(repoRoot, "python/evalvcr/src");
-const pythonBin = process.env.PYTHON ?? "python";
+const pythonBin = findPython();
 
 const tempDirs: string[] = [];
 
@@ -30,6 +31,7 @@ function makeTempDir(): string {
 }
 
 function runPython(args: string[], cwd?: string) {
+  if (!pythonBin) throw new Error("Interop tests require Python (set PYTHON or install python3/python).");
   return spawnSync(pythonBin, args, {
     cwd: cwd ?? repoRoot,
     env: {
