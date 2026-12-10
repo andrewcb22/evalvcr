@@ -78,3 +78,13 @@ node packages/core/dist/cli.js run examples/ollama-local-rest --mode strict --ca
 ```
 
 `OLLAMA_TEMPERATURE` is part of the recorded request body. Changing it and rerunning with `--mode strict` exits `1` with `CassetteDriftError`.
+
+### OpenAI-compatible local servers (vLLM / llama.cpp / LM Studio)
+
+`examples/openai-compatible-local` posts one tool-calling turn to `OPENAI_BASE_URL` (default `http://127.0.0.1:8000/v1`) through `createVCRFetch(ctx.vcr)`. The recipe uses `createVCRFetch` rather than `wrapOpenAI`, which wraps an OpenAI SDK client and records `https://api.openai.com/v1/chat/completions` as the cassette target. To run this example in GPU-free CI, replay the checked-in synthetic cassette without a running local server:
+
+```bash
+node packages/core/dist/cli.js run examples/openai-compatible-local --mode strict --cassette-dir examples/openai-compatible-local/cassettes --no-persist
+```
+
+`OPENAI_MODEL` (default `qwen2.5-7b-instruct`) and `OPENAI_TEMPERATURE` (default `0`) are part of the recorded request body. Changing either and rerunning with `--mode strict` exits `1` with `CassetteDriftError`.
