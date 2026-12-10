@@ -44,16 +44,20 @@ import {
 } from "../src/timeline";
 import type { CassetteV1, TimelineEntry } from "../src/types";
 import {
+  KEYBOARD_SHORTCUTS,
   TIMELINE_CSV_COLUMNS,
   escapeCsvField,
   filterEntries,
   fingerprintEnvelope,
+  parseHashFilterState,
   reportToSarif,
   resolveFindingJumpTarget,
   resolveInitialTab,
+  resolvePlaygroundShortcut,
   resolveSelectedEntry,
   resolveSeqJumpTarget,
   revealTimelineEntryFilters,
+  serializeHashFilterState,
   serializeTimelineCsv,
 } from "../src/viewer";
 
@@ -1172,5 +1176,112 @@ describe("canonical edge cases", () => {
     const uris = sarif.runs[0]!.results.map((r) => r.locations[0]!.physicalLocation.artifactLocation.uri);
     expect(uris[0]).toBe("evals/a..b/case.json");
     expect(uris.slice(1).every((uri) => uri === "evalvcr.report.json")).toBe(true);
+  });
+});
+
+describe("client-only URL hash filter state and keyboard shortcuts", () => {
+  it("round-trips valid hash filter state and omits default values", () => {
+    expect(serializeHashFilterState({ filter: "all", q: "", span: null })).toBe("");
+    expect(serializeHashFilterState({ filter: "all", q: "   ", span: "" })).toBe("");
+
+    const encoded = serializeHashFilterState({
+      filter: "mcp",
+      q: "refund policy",
+      span: "seq-1-abcd1234",
+    });
+    expect(encoded).toBe("#filter=mcp&q=refund%20policy&span=seq-1-abcd1234");
+    expect(parseHashFilterState(encoded)).toEqual({
+      filter: "mcp",
+      q: "refund policy",
+      span: "seq-1-abcd1234",
+    });
+  });
+
+  it("handles unknown filters, malformed percent-encoding, control chars, and long inputs gracefully", () => {
+    expect(parseHashFilterState("")).toEqual({ filter: "all", q: "", span: null });
+    expect(parseHashFilterState("#")).toEqual({ filter: "all", q: "", span: null });
+    expect(parseHashFilterState(null)).toEqual({ filter: "all", q: "", span: null });
+
+    const parsedUnknown = parseHashFilterState("#filter=bogus&q=%E0%A4%A&span=%20%20&extra=1");
+    expect(parsedUnknown.filter).toBe("all");
+    expect(parsedUnknown.q).toBe("%E0%A4%A");
+    expect(parsedUnknown.span).toBeNull();
+
+    const parsedUpperAndControls = parseHashFilterState("#filter=ERROR&q=hi%00there%0Aworld&span=ix%09-2");
+    expect(parsedUpperAndControls).toEqual({
+      filter: "error",
+      q: "hithereworld",
+      span: "ix-2",
+    });
+
+    const overlong = parseHashFilterState(`#q=${"a".repeat(500)}&span=${"s".repeat(300)}`);
+    expect(overlong.q.length).toBe(256);
+    expect(overlong.span?.length).toBe(128);
+
+    // Surrogate-pair boundary safety: 255 ASCII chars + 2-code-unit emoji must not throw URIError
+    const boundaryEmoji = `${"a".repeat(255)}🚀tail`;
+    const encodedBoundary = serializeHashFilterState({ filter: "all", q: boundaryEmoji, span: null });
+    expect(encodedBoundary).toContain(encodeURIComponent("🚀"));
+    expect(parseHashFilterState(encodedBoundary).q).toBe(`${"a".repeat(255)}🚀`);
+
+    // Lone surrogate must be stripped cleanly without throwing URIError
+    const loneSurrogate = `hello\uD83Dworld`;
+    expect(() =>
+      serializeHashFilterState({ filter: "all", q: loneSurrogate, span: `id\uDC00` })
+    ).not.toThrow();
+    expect(parseHashFilterState(serializeHashFilterState({ filter: "all", q: loneSurrogate, span: `id\uDC00` }))).toEqual({
+      filter: "all",
+      q: "helloworld",
+      span: "id",
+    });
+  });
+
+  it("resolves keyboard shortcuts accurately while respecting typing, modifiers, and dialogs", () => {
+    expect(KEYBOARD_SHORTCUTS.some((s) => s.keys.includes("?"))).toBe(true);
+    expect(KEYBOARD_SHORTCUTS.some((s) => s.keys.includes("Home"))).toBe(true);
+    expect(KEYBOARD_SHORTCUTS.some((s) => s.keys.includes("c"))).toBe(true);
+
+    const base = {
+      isTyping: false,
+      loaderOpen: false,
+      shortcutsOpen: false,
+      activeTab: "timeline" as const,
+      hasSpanQuery: false,
+    };
+
+    expect(resolvePlaygroundShortcut({ ...base, key: "?" })).toEqual({ type: "toggle-shortcuts" });
+    expect(resolvePlaygroundShortcut({ ...base, key: "Home" })).toEqual({ type: "select-span", target: "first" });
+    expect(resolvePlaygroundShortcut({ ...base, key: "End" })).toEqual({ type: "select-span", target: "last" });
+    expect(resolvePlaygroundShortcut({ ...base, key: "j" })).toEqual({ type: "select-span", target: "next" });
+    expect(resolvePlaygroundShortcut({ ...base, key: "k" })).toEqual({ type: "select-span", target: "prev" });
+    expect(resolvePlaygroundShortcut({ ...base, key: "c" })).toEqual({ type: "copy-selected-span" });
+    expect(resolvePlaygroundShortcut({ ...base, key: "/" })).toEqual({ type: "focus-search" });
+    expect(resolvePlaygroundShortcut({ ...base, key: "2" })).toEqual({ type: "switch-tab", tab: "diff" });
+
+    // Ignore when typing in inputs/textareas (except Escape in span-search-input)
+    expect(resolvePlaygroundShortcut({ ...base, key: "?", isTyping: true })).toEqual({ type: "noop" });
+    expect(resolvePlaygroundShortcut({ ...base, key: "c", isTyping: true })).toEqual({ type: "noop" });
+    expect(resolvePlaygroundShortcut({ ...base, key: "Home", isTyping: true })).toEqual({ type: "noop" });
+    expect(
+      resolvePlaygroundShortcut({ ...base, key: "Escape", isTyping: true, targetId: "span-search-input" })
+    ).toEqual({ type: "clear-search" });
+
+    // Ignore modified shortcuts (Ctrl+C / Cmd+C must copy browser selection natively)
+    expect(resolvePlaygroundShortcut({ ...base, key: "c", ctrlKey: true })).toEqual({ type: "noop" });
+    expect(resolvePlaygroundShortcut({ ...base, key: "c", metaKey: true })).toEqual({ type: "noop" });
+
+    // Modal layering: Escape closes shortcuts overlay even if background input previously had focus
+    expect(
+      resolvePlaygroundShortcut({ ...base, key: "Escape", shortcutsOpen: true, targetId: "span-search-input" })
+    ).toEqual({ type: "close-shortcuts" });
+    expect(resolvePlaygroundShortcut({ ...base, key: "?", shortcutsOpen: true })).toEqual({
+      type: "toggle-shortcuts",
+    });
+    expect(resolvePlaygroundShortcut({ ...base, key: "j", shortcutsOpen: true })).toEqual({ type: "noop" });
+    expect(resolvePlaygroundShortcut({ ...base, key: "c", shortcutsOpen: true })).toEqual({ type: "noop" });
+
+    // Waterfall-only keys do nothing on other tabs
+    expect(resolvePlaygroundShortcut({ ...base, key: "Home", activeTab: "diff" })).toEqual({ type: "noop" });
+    expect(resolvePlaygroundShortcut({ ...base, key: "c", activeTab: "findings" })).toEqual({ type: "noop" });
   });
 });
