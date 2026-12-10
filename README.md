@@ -234,7 +234,7 @@ Exit codes: `0` = passed, `1` = evaluation threshold / drift / `--fail-on` failu
 | :--- | :--- | :--- | :--- |
 | Core Engine & CLI | `evalvcr` (`packages/core`) | [npm](https://www.npmjs.com/package/evalvcr) | VCR engine, 7-step scrubber, runner, interceptors, storage, local Web UI, CLI |
 | Atomic Scorers | `@evalvcr/scorers` (`packages/scorers`) | [npm](https://www.npmjs.com/package/@evalvcr/scorers) | 22 scorers (12 quality/tool/budget, 9 SARIF security/integrity guards, cached `llmJudge`) |
-| Neon Adapter | `@evalvcr/storage-neon` (`packages/storage-neon`) | [npm](https://www.npmjs.com/package/@evalvcr/storage-neon) | Optional Neon Postgres PR-branch run history storage |
+| Neon Adapter | `@evalvcr/storage-neon` (`packages/storage-neon`) | [npm](https://www.npmjs.com/package/@evalvcr/storage-neon) | Optional [Neon](https://neon.com) Postgres PR-branch evaluation run history storage |
 | Python SDK | `evalvcr` (`python/evalvcr`) | [PyPI](https://pypi.org/project/evalvcr/) | Pure-Python stdlib VCR engine, scorers, CLI, and `pytest11` plugin |
 | Playground | `@evalvcr/playground` (`apps/playground`) | [Live App](https://evalvcr.vercel.app) | Browser-isolated (`connect-src 'none'`) trace waterfall, drift diff, security findings, CSV/Markdown/SVG studio |
 | GitHub Action | `action.yml` (`action/`) | [Source](action.yml) | Composite action writing Step Summary, SARIF 2.1.0, outputs, and opt-in sticky PR comments |
@@ -280,7 +280,7 @@ Full guides are live at **[evalvcr.mintlify.site](https://evalvcr.mintlify.site)
 - [MCP & SDK Interceptors](https://evalvcr.mintlify.site/mcp-and-sdks)
 - [Scorers & Security Guards](https://evalvcr.mintlify.site/scorers)
 - [Python & pytest Companion](https://evalvcr.mintlify.site/python)
-- [GitHub Action & CI](https://evalvcr.mintlify.site/ci-and-action)
+- [GitHub Action & CI](https://evalvcr.mintlify.site/ci-and-action) (including [Self-Hosting Run History with Neon](https://evalvcr.mintlify.site/ci-and-action#optional-neon-pr-branch-storage))
 - [Migrating from Evalite](https://evalvcr.mintlify.site/migration-evalite)
 
 ---

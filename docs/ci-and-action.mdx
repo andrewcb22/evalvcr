@@ -90,4 +90,39 @@ docker run --rm -v "$(pwd):/workspace" ghcr.io/evalvcr/evalvcr:latest \
 
 ## Optional Neon PR-Branch Storage
 
-For teams tracking eval score regressions across GitHub pull requests, [`@evalvcr/storage-neon`](https://www.npmjs.com/package/@evalvcr/storage-neon) provides `NEON_SCHEMA_SQL`, `NeonStorageAdapter`, `createHttpSqlExecutor`, and `resolveBranchContext` without requiring Postgres for local runs.
+Local `evalvcr` runs require no database server (they default to `node:sqlite` on Node `22.5+` with automatic JSON fallback on Node 20, alongside Git-committed `.evalvcr.json` cassettes). For teams self-hosting evaluation run history and score regression tracking across pull requests, [`@evalvcr/storage-neon`](https://www.npmjs.com/package/@evalvcr/storage-neon) connects directly to [Neon](https://neon.com) Serverless Postgres over HTTPS with zero extra Postgres driver dependencies.
+
+### Self-Hosting Evaluation History on Neon
+
+1. **Create a database on [Neon](https://neon.com)** and copy your `DATABASE_URL` (`postgresql://...`) from the Neon Console into your CI secrets (never commit connection strings to Git).
+2. **Install the adapter:**
+
+```bash
+npm install -D evalvcr @evalvcr/storage-neon
+```
+
+3. **Persist `evalvcr.report.v1` runs per PR branch:**
+
+```ts
+import { readFileSync } from "node:fs";
+import { NeonStorageAdapter, resolveBranchContext } from "@evalvcr/storage-neon";
+
+const storage = new NeonStorageAdapter({
+  connectionString: process.env.DATABASE_URL!,
+  branch: resolveBranchContext().branch,
+  scopeToBranch: true,
+  autoInit: true,
+});
+
+const report = JSON.parse(readFileSync("./evalvcr-report.json", "utf8"));
+await storage.saveRun(report);
+
+const recent = await storage.listRuns({ limit: 10 });
+```
+
+### How It Works
+
+- **Zero-dependency HTTP SQL:** Passing `connectionString` derives Neon's HTTPS SQL endpoint (`https://<host>/sql`) via `createHttpSqlExecutor`, or you can inject a custom `SqlExecutor` for pooled TCP drivers.
+- **Automatic branch & SHA detection:** `resolveBranchContext()` resolves the active branch from `NEON_BRANCH`, `GITHUB_HEAD_REF`, `VERCEL_GIT_COMMIT_REF`, or `GITHUB_REF_NAME` (defaulting to `main`) and attaches `GITHUB_SHA` / `VERCEL_GIT_COMMIT_SHA`.
+- **Idempotent schema setup:** `await storage.init()` (or `autoInit: true`) applies `NEON_SCHEMA_SQL` (`CREATE TABLE IF NOT EXISTS evalvcr_runs` plus branch/timestamp indexes).
+- **Scrubbed error paths:** Any HTTP error response returned by the SQL endpoint is passed through `evalvcr/scrub` before throwing so credentials are never echoed into CI logs.

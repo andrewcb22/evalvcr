@@ -13,7 +13,7 @@ description: "Local-first AI-agent & MCP evaluation and deterministic VCR casset
 - **Deterministic cross-language parity:** TypeScript and Python share JCS-aligned canonical JSON, SHA-256 interaction fingerprints, 7-step scrubbing rules, `evalvcr.cassette.v1`, and `evalvcr.report.v1`.
 - **Pre-disk secret & PII scrubbing:** Redacts auth headers, PEM keys, database passwords, Bearer/API tokens, SSNs, Luhn-validated payment cards, and email addresses before persisting or hashing.
 - **Strict drift detection:** `strict` mode catches prompt, tool-schema, or MCP parameter drift with structured field-level diffs.
-- **Local-first storage & Web UI:** Uses `node:sqlite` on Node `22.5+` (with automatic JSON fallback on Node 20) and ships `evalvcr serve` for local inspection, plus optional `@evalvcr/storage-neon` for Neon PR-branch history.
+- **Local-first storage & Web UI:** Uses `node:sqlite` on Node `22.5+` (with automatic JSON fallback on Node 20) and ships `evalvcr serve` for local inspection, plus optional [`@evalvcr/storage-neon`](/ci-and-action#optional-neon-pr-branch-storage) for self-hosted [Neon](https://neon.com) Postgres PR-branch evaluation run history.
 
 ## Explore Live
 
