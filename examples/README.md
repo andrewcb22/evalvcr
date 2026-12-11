@@ -67,3 +67,12 @@ node packages/core/dist/cli.js run examples/openai-compatible-local --mode stric
 pnpm build
 node packages/core/dist/cli.js run examples/azure-openai --mode strict --cassette-dir examples/azure-openai/cassettes --no-persist
 ```
+
+## 6. AWS Bedrock Converse replay
+
+`examples/aws-bedrock` records one AWS Bedrock Converse `toolUse` turn (model ID in the URL path, Bedrock API key or SigV4 signed with `node:crypto`, no `@aws-sdk/*`) and replays it with no AWS credentials and no network:
+
+```bash
+pnpm build
+node packages/core/dist/cli.js run examples/aws-bedrock --mode strict --cassette-dir examples/aws-bedrock/cassettes --no-persist
+```

@@ -98,3 +98,13 @@ node packages/core/dist/cli.js run examples/azure-openai --mode strict --cassett
 ```
 
 The endpoint, deployment and API version are part of the recorded URL, and `AZURE_OPENAI_TEMPERATURE` (default `0`) is part of the recorded request body. Changing any of them and rerunning with `--mode strict` exits `1` with `CassetteDriftError`.
+
+### AWS Bedrock Converse
+
+`examples/aws-bedrock` posts one tool-use turn to `https://bedrock-runtime.{AWS_REGION}.amazonaws.com/model/{BEDROCK_MODEL_ID}/converse` through `createVCRFetch(ctx.vcr)`, with no `@aws-sdk/*` dependency. For a live recording it sends a Bedrock API key (`AWS_BEARER_TOKEN_BEDROCK`) as `Authorization: Bearer`, or signs the request with SigV4 from `AWS_ACCESS_KEY_ID` / `AWS_SECRET_ACCESS_KEY` / `AWS_SESSION_TOKEN`. `evalvcr` redacts `Authorization` and `X-Amz-Security-Token` before the cassette is written and leaves headers out of the request fingerprint, so rotated keys and session tokens still replay. To run this example in CI without AWS credentials, replay the checked-in synthetic cassette:
+
+```bash
+node packages/core/dist/cli.js run examples/aws-bedrock --mode strict --cassette-dir examples/aws-bedrock/cassettes --no-persist
+```
+
+The region and model ID are part of the recorded URL, and `BEDROCK_TEMPERATURE` (default `0`) is part of the recorded request body. Changing any of them and rerunning with `--mode strict` exits `1` with `CassetteDriftError`.

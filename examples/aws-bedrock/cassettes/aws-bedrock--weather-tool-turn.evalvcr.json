@@ -1,0 +1,117 @@
+{
+  "schemaVersion": "evalvcr.cassette.v1",
+  "id": "9cb5789a-159e-465f-ac03-6f3fdd0bd55e",
+  "name": "aws-bedrock--weather-tool-turn",
+  "createdAt": "2026-12-11T01:58:33.049Z",
+  "updatedAt": "2026-12-11T01:58:33.049Z",
+  "runtime": {
+    "language": "typescript",
+    "sdkVersion": "0.2.1",
+    "nodeVersion": "v24.15.0"
+  },
+  "scrubbing": {
+    "enabled": true,
+    "redactedCount": 2,
+    "rulesApplied": [
+      "sensitive-header"
+    ]
+  },
+  "interactions": [
+    {
+      "seq": 0,
+      "kind": "http.fetch",
+      "provider": "bedrock-runtime.us-east-1.amazonaws.com",
+      "fingerprint": "554aadf9996296611fe9dfdf093544ca55c3f23f429266e95f7fd9fec391208f",
+      "timestamp": "2026-12-11T01:58:33.048Z",
+      "durationMs": 3.66,
+      "request": {
+        "method": "POST",
+        "target": "https://bedrock-runtime.us-east-1.amazonaws.com/model/anthropic.claude-3-5-haiku-20241022-v1%3A0/converse",
+        "headers": {
+          "Content-Type": "application/json",
+          "X-Amz-Date": "20261211T015833Z",
+          "X-Amz-Security-Token": "[REDACTED:SECRET]",
+          "Authorization": "[REDACTED:SECRET]"
+        },
+        "body": {
+          "messages": [
+            {
+              "role": "user",
+              "content": [
+                {
+                  "text": "Use get_weather to find the weather in Hanoi."
+                }
+              ]
+            }
+          ],
+          "inferenceConfig": {
+            "temperature": 0
+          },
+          "toolConfig": {
+            "tools": [
+              {
+                "toolSpec": {
+                  "name": "get_weather",
+                  "description": "Get the weather for a city",
+                  "inputSchema": {
+                    "json": {
+                      "type": "object",
+                      "properties": {
+                        "city": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "city"
+                      ]
+                    }
+                  }
+                }
+              }
+            ]
+          }
+        }
+      },
+      "response": {
+        "status": 200,
+        "headers": {
+          "content-type": "application/json"
+        },
+        "body": {
+          "output": {
+            "message": {
+              "role": "assistant",
+              "content": [
+                {
+                  "text": "I'll check the weather in Hanoi."
+                },
+                {
+                  "toolUse": {
+                    "toolUseId": "tooluse_example_1",
+                    "name": "get_weather",
+                    "input": {
+                      "city": "Hanoi"
+                    }
+                  }
+                }
+              ]
+            }
+          },
+          "stopReason": "tool_use",
+          "usage": {
+            "inputTokens": 402,
+            "outputTokens": 54,
+            "totalTokens": 456
+          },
+          "metrics": {
+            "latencyMs": 812
+          }
+        }
+      },
+      "scrubbedFields": [
+        "request.headers.X-Amz-Security-Token",
+        "request.headers.Authorization"
+      ]
+    }
+  ]
+}

@@ -504,6 +504,66 @@ defineEval("cli-fail", {
     expect(`${drift.stdout}\n${drift.stderr}`).toMatch(/CassetteDriftError|drift/i);
   });
 
+  it("replays examples/aws-bedrock strictly without credentials and fails on missing toolUse or temperature drift", () => {
+    const example = "examples/aws-bedrock";
+    const cassetteName = "aws-bedrock--weather-tool-turn.evalvcr.json";
+    const cassetteDir = `${example}/cassettes`;
+    const baseEnv = {
+      ...process.env,
+      AWS_REGION: "us-east-1",
+      BEDROCK_MODEL_ID: "anthropic.claude-3-5-haiku-20241022-v1:0",
+      BEDROCK_TEMPERATURE: "0",
+      AWS_BEARER_TOKEN_BEDROCK: "",
+      AWS_ACCESS_KEY_ID: "",
+      AWS_SECRET_ACCESS_KEY: "",
+      AWS_SESSION_TOKEN: "",
+    };
+    const run = (dir: string, env = baseEnv) => spawnSync(process.execPath, [
+      cliPath, "run", example, "--mode", "strict", "--cassette-dir", dir, "--no-persist", "--json",
+    ], { cwd: repoRoot, encoding: "utf8", env });
+
+    const raw = readFileSync(join(repoRoot, cassetteDir, cassetteName), "utf8");
+    const recorded = JSON.parse(raw);
+    expect(recorded.interactions[0].request.headers).toMatchObject({
+      Authorization: "[REDACTED:SECRET]",
+      "X-Amz-Security-Token": "[REDACTED:SECRET]",
+    });
+
+    const positive = run(cassetteDir);
+    expect(positive.status, positive.stderr).toBe(0);
+    expect(JSON.parse(positive.stdout)).toMatchObject({ status: "passed", summary: { averageScore: 1 } });
+
+    // Rotated SigV4 credentials and a Bedrock API key are not part of the fingerprint.
+    const rotated = run(cassetteDir, {
+      ...baseEnv,
+      AWS_ACCESS_KEY_ID: "AKIAROTATEDEXAMPLE00",
+      AWS_SECRET_ACCESS_KEY: "rotated-secret",
+      AWS_SESSION_TOKEN: "rotated-session-token",
+    });
+    expect(rotated.status, rotated.stderr).toBe(0);
+    const bearer = run(cassetteDir, { ...baseEnv, AWS_BEARER_TOKEN_BEDROCK: "rotated-api-key" });
+    expect(bearer.status, bearer.stderr).toBe(0);
+
+    const badDir = makeTempDir();
+    const cassette = JSON.parse(raw);
+    const content = cassette.interactions[0].response.body.output.message.content;
+    cassette.interactions[0].response.body.output.message.content = content.filter(
+      (block: Record<string, unknown>) => !("toolUse" in block)
+    );
+    writeFileSync(join(badDir, cassetteName), JSON.stringify(cassette), "utf8");
+    const negative = run(badDir);
+    expect(negative.status, negative.stderr).toBe(1);
+    expect(JSON.parse(negative.stdout)).toMatchObject({
+      status: "failed", summary: { averageScore: 0.6667 }, suites: [{ threshold: 1 }],
+    });
+
+    const drift = spawnSync(process.execPath, [cliPath, "run", example, "--mode", "strict", "--cassette-dir", cassetteDir, "--no-persist"], {
+      cwd: repoRoot, encoding: "utf8", env: { ...baseEnv, BEDROCK_TEMPERATURE: "0.7" },
+    });
+    expect(drift.status).toBe(1);
+    expect(`${drift.stdout}\n${drift.stderr}`).toMatch(/CassetteDriftError|drift/i);
+  });
+
   it("prints aligned version directly and via symlinked bin entry", () => {
     const direct = runCliProc(["--version"]);
     expect(direct.status).toBe(0);
