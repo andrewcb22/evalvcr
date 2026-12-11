@@ -46,6 +46,9 @@ const toolConfig = {
 const sha256Hex = (data) => createHash("sha256").update(data, "utf8").digest("hex");
 const hmac = (key, data) => createHmac("sha256", key).update(data, "utf8").digest();
 
+// SigV4 orders header names by code point, not by locale.
+const byCodePoint = (a, b) => (a < b ? -1 : a > b ? 1 : 0);
+
 // RFC 3986 encoding, as SigV4 expects (encodeURIComponent leaves !'()* alone).
 const awsEncode = (value) =>
   encodeURIComponent(value).replace(/[!'()*]/g, (c) => `%${c.charCodeAt(0).toString(16).toUpperCase()}`);
@@ -67,7 +70,8 @@ function authHeaders(url, body) {
     "x-amz-date": amzDate,
     ...(credentials.sessionToken ? { "x-amz-security-token": credentials.sessionToken } : {}),
   };
-  const signedHeaders = Object.keys(headers).sort().join(";");
+  const headerNames = Object.keys(headers).sort(byCodePoint);
+  const signedHeaders = headerNames.join(";");
   // Outside S3, every path segment is URI-encoded a second time.
   const canonicalPath = url.pathname
     .split("/")
@@ -78,7 +82,7 @@ function authHeaders(url, body) {
     "POST",
     canonicalPath,
     "",
-    ...Object.keys(headers).sort().map((name) => `${name}:${headers[name]}`),
+    ...headerNames.map((name) => `${name}:${headers[name]}`),
     "",
     signedHeaders,
     sha256Hex(body),

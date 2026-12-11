@@ -32,13 +32,14 @@ Write the live recording to a separate local directory:
 ```bash
 AWS_REGION=us-east-1 \
 AWS_BEARER_TOKEN_BEDROCK=YOUR-API-KEY \
+BEDROCK_MODEL_ID=us.anthropic.claude-3-5-haiku-20241022-v1:0 \
 node packages/core/dist/cli.js run examples/aws-bedrock --mode record --cassette-dir .evalvcr/aws-bedrock
 ```
 
 | Variable | Default | Notes |
 | --- | --- | --- |
 | `AWS_REGION` | `us-east-1` | Part of the `bedrock-runtime.{region}.amazonaws.com` host. |
-| `BEDROCK_MODEL_ID` | `anthropic.claude-3-5-haiku-20241022-v1:0` | URL-encoded into the path (`:` becomes `%3A`). |
+| `BEDROCK_MODEL_ID` | `anthropic.claude-3-5-haiku-20241022-v1:0` | URL-encoded into the path (`:` becomes `%3A`). A live recording in `us-east-1` needs the `us.` inference profile ID, as in the command above. Replay keeps the default, which matches the committed cassette. |
 | `BEDROCK_TEMPERATURE` | `0` | Sent as `inferenceConfig.temperature`. |
 | `AWS_BEARER_TOKEN_BEDROCK` | empty | Bedrock API key. Used instead of SigV4 when set. Only needed for `--mode record`. |
 | `AWS_ACCESS_KEY_ID` / `AWS_SECRET_ACCESS_KEY` / `AWS_SESSION_TOKEN` | empty | SigV4 credentials. Only needed for `--mode record`. |
